@@ -89,7 +89,7 @@ export function FalaDaPessoa({ texto, emAndamento, aoPararParaCorrigir, aoReenvi
   const mudou = novo.trim() !== '' && novo.trim() !== texto.trim();
   const reenviar = () => { if (mudou && aoReenviar(novo)) setEditando(false); };
   const tecla = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); reenviar(); }
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); if (ev.nativeEvent.isComposing || ev.keyCode === 229) return; reenviar(); }
     if (ev.key === 'Escape') { ev.stopPropagation(); setEditando(false); setNovo(texto); }
   };
   if (editando) {

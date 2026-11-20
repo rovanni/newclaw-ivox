@@ -386,7 +386,7 @@ function Janela({ aoSair, semSenha }: { aoSair: () => void; semSenha: boolean })
     if (texto.trim()) { c.enviarTexto(texto); setTexto(''); }
   };
   const teclaNaCaixa = (ev: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); if (texto.trim()) { conversaRef.current?.enviarTexto(texto); setTexto(''); } }
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); if (ev.nativeEvent.isComposing || ev.keyCode === 229) return; if (texto.trim()) { conversaRef.current?.enviarTexto(texto); setTexto(''); } }
   };
   const botaoMic = () => {
     if (jeito === 'segurar') return; // no modo segurar, o microfone é a barra de espaço (ou segurar o botão)
