@@ -468,3 +468,57 @@ small.erro, .nota.erro { color: var(--erro); font-style: normal; }
 .lista-de-palavras .palavra small { color: var(--texto-2); font-size: 12px; }
 .lista-de-palavras form { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .lista-de-palavras form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--texto-2); }
+
+/* ─── Mascote (ADR-043 do NewClaw) ───────────────────────────────────────────────────────────────────────────────
+ * Estilo "mascote" do centro: a garra, um SVG próprio provisório. Estado e volume chegam pelo `data-cor` do `.centro`
+ * e pela variável `--nivel` (0 a 1); o movimento de cada estado é só CSS.
+ */
+.garra { display: none; }
+.globo-area[data-centro="mascote"] .garra { display: block; }
+.globo-area[data-centro="mascote"] .circulo, .globo-area[data-centro="mascote"] .particulas { display: none; }
+.globo-area[data-centro="mascote"] .estado-centro { display: none; }
+.garra-corpo { transform-origin: 200px 250px; animation: garra-respira 3.6s ease-in-out infinite; transition: filter .4s; }
+.garra-barriga { stroke: var(--cor-voz); transition: stroke .4s; }
+.garra-unhas path { fill: var(--cor-voz); fill-opacity: .9; transition: fill .4s; transform-origin: 200px 170px; }
+.garra-olhos ellipse { fill: var(--texto); transform-box: fill-box; transform-origin: center; animation: garra-pisca 5s infinite; }
+.garra-boca { stroke: var(--texto); transform-origin: 200px 284px; transform: scaleY(calc(1 + var(--nivel, 0) * 2.6)); }
+@keyframes garra-respira { 50% { transform: scale(1.025); } }
+@keyframes garra-pisca { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.08); } }
+/* O volume (da pessoa ouvindo, do motor falando) faz o corpo pulsar um pouco. */
+.globo-area[data-centro="mascote"] .garra-corpo { scale: calc(1 + var(--nivel, 0) * .08); }
+/* ouvindo: atento (olhos abertos, unhas para a frente). */
+.centro[data-cor="ouvindo"] .garra-olhos ellipse { animation: none; transform: scaleY(1.18); }
+.centro[data-cor="ouvindo"] .garra-unhas path { transform: scaleY(1.06); }
+/* fila: as unhas se levantam, esperando a vez. */
+.centro[data-cor="fila"] .garra-unhas path { transform: translateY(-6px); }
+/* pensando: as unhas balançam e os olhos olham de lado. */
+.centro[data-cor="pensando"] .garra-unhas path { animation: garra-balanca 1.1s ease-in-out infinite; }
+.centro[data-cor="pensando"] .garra-unhas path:nth-child(2) { animation-delay: .18s; }
+.centro[data-cor="pensando"] .garra-unhas path:nth-child(3) { animation-delay: .36s; }
+.centro[data-cor="pensando"] .garra-olhos { transform: translateX(10px); }
+@keyframes garra-balanca { 50% { transform: rotate(5deg); } }
+/* aprovação: pede atenção, pulsando. */
+.centro[data-cor="aprovacao"] .garra-corpo { animation: garra-chama .8s ease-in-out infinite; }
+@keyframes garra-chama { 50% { transform: scale(1.07); } }
+/* erro: cai um pouco e perde a cor. */
+.centro[data-cor="erro"] .garra-corpo { filter: grayscale(.55); transform: translateY(8px); animation: none; }
+.centro[data-cor="erro"] .garra-olhos ellipse { transform: scaleY(.45); animation: none; }
+@media (prefers-reduced-motion: reduce) { .garra-corpo, .garra-unhas path, .garra-olhos ellipse { animation: none !important; } }
+
+/* Modo compacto (`?modo=mascote`): só o personagem, o balão e uma barra pequena, sobre fundo transparente. */
+body.mascote, html:has(body.mascote) { background: transparent; }
+.app-mascote { height: 100dvh; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 6px;
+  padding: 8px; box-sizing: border-box; overflow: hidden; }
+/* `order: 0`: a regra de telas estreitas da janela completa (`.centro { order: 1 }`) jogava o personagem para depois da barra. */
+.app-mascote .centro { width: 100%; flex: none; order: 0; }
+/* 48 dvh para o personagem + até 34 dvh de balão + a barra cabem na janela sem rolar. */
+.app-mascote .globo-area { width: min(100%, 48dvh); margin: 0 auto; }
+.balao-mascote { background: var(--painel); border: 1px solid var(--borda-forte); border-radius: 16px; padding: 10px 14px; max-width: 100%;
+  font-size: 14px; line-height: 1.35; box-shadow: var(--sombra); max-height: 34dvh; overflow: auto; }
+.balao-mascote.erro, .balao-mascote.aprovacao { border-color: var(--erro); }
+.balao-mascote.voce { border-color: var(--destaque); }
+.balao-mascote.fala { border-color: var(--c-falando); }
+.balao-mascote .botoes { display: flex; gap: 8px; margin-top: 8px; }
+.barra-mascote { display: flex; gap: 4px; }
+.barra-mascote .icone { width: 36px; height: 36px; background: var(--painel); border: 1px solid var(--borda); }
+.barra-mascote .icone svg { width: 18px; height: 18px; }

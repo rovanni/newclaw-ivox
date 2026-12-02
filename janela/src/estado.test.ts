@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CORES_DO_CENTRO, conversaComecou, daLista, estadoDaTela, FATOS_INICIAIS, faseMaisRelevante, FUNDOS, mostrarAtalhos, podeParar, TEMAS, type Fatos } from './estado';
+import { CORES_DO_CENTRO, conversaComecou, daLista, estadoDaTela, FATOS_INICIAIS, faseMaisRelevante, FUNDOS, modoDaUrl, mostrarAtalhos, podeParar, TEMAS, type Fatos } from './estado';
 
 const f = (p: Partial<Fatos>): Fatos => ({ ...FATOS_INICIAIS, ...p });
 
@@ -74,5 +74,20 @@ describe('preferências de aparência', () => {
     expect(daLista('roxo-neon', TEMAS, 'escuro')).toBe('escuro');
     expect(daLista(null, FUNDOS, 'padrao')).toBe('padrao');
     expect(daLista('verde', CORES_DO_CENTRO, 'estados')).toBe('verde');
+  });
+});
+
+describe('modoDaUrl (ADR-043)', () => {
+  it('?modo=mascote abre o mascote; o resto abre a janela completa', () => {
+    expect(modoDaUrl('?modo=mascote')).toBe('mascote');
+    expect(modoDaUrl('?a=1&modo=mascote')).toBe('mascote');
+    expect(modoDaUrl('')).toBe('completo');
+    expect(modoDaUrl('?modo=completo')).toBe('completo');
+  });
+
+  it('valor desconhecido ou fora de caixa não é adivinhado: cai na janela completa', () => {
+    expect(modoDaUrl('?modo=Mascote')).toBe('completo');
+    expect(modoDaUrl('?modo=')).toBe('completo');
+    expect(modoDaUrl('?modo=outro')).toBe('completo');
   });
 });

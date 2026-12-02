@@ -14,14 +14,14 @@ import {
 import { Conversa, type EsperaAntesDeEnviar, type JeitoDeFalar, type Mensagem, type Quadro } from './conversa';
 import { listarConversasDeVoz, mensagensDaConversa, rotuloDaConversa, type ConversaGuardada } from './historico';
 import {
-  CORES_DO_CENTRO, conversaComecou, daLista, FUNDOS, mostrarAtalhos, podeParar, TEMAS,
+  CORES_DO_CENTRO, conversaComecou, daLista, FUNDOS, modoDaUrl, mostrarAtalhos, podeParar, TEMAS,
   type AtalhosDePedido, type CoresDoCentro, type FundoDaTela, type Tema,
 } from './estado';
 import { ajustarOciosidade, carregarModelo, descarregarModelo, intervaloDeLeitura, lerModelo, ondeFala, resumoDoModelo, type EstadoDoModelo } from './modelo';
 import { LigacaoComOMotor, VELOCIDADE_MAXIMA, VELOCIDADE_MINIMA, type Voz } from './motor';
 import { gravarPref, idDaConversa, lerPref, novaConversa, usarConversa } from './preferencias';
 import { comecouAOuvir, terminouDeOuvir } from './sons';
-import { detalhe, hora, MARCA_DA_ETAPA, partesDaFala, seloDoResultado, tempoDecorrido } from './textos';
+import { balaoDoMascote, detalhe, hora, MARCA_DA_ETAPA, partesDaFala, seloDoResultado, tempoDecorrido } from './textos';
 import { carregarClienteDoTurno } from './turnos';
 
 interface InfoDaVoz {
@@ -30,6 +30,9 @@ interface InfoDaVoz {
   idioma: string | null;
   dispositivo: string;
 }
+
+/** A engrenagem dos Ajustes, usada na aba da janela completa e no botão da barra do mascote. */
+const ICONE_AJUSTES = 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';
 
 const PEDIDOS = [
   { titulo: 'Resumo do dia', sub: 'como está tudo hoje', pedido: 'Bom dia! Me dê um resumo de como está tudo hoje.', icone: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' },
@@ -117,7 +120,10 @@ function Janela({ aoSair, semSenha }: { aoSair: () => void; semSenha: boolean })
   const [tema, setTema] = useState<Tema>(temaInicial);
   const [foco, setFoco] = useState(lerPref('ivox-foco') === 'sim');
   const [jeito, setJeito] = useState<JeitoDeFalar>(lerPref('ivox-fala') === 'segurar' ? 'segurar' : 'livre');
-  const [estilo, setEstilo] = useState<EstiloDoCentro>(lerPref('ivox-centro') === 'particulas' ? 'particulas' : 'circulo');
+  const [estilo, setEstilo] = useState<EstiloDoCentro>(() => daLista(lerPref('ivox-centro'), ['circulo', 'particulas', 'mascote'] as const, 'circulo'));
+  // `?modo=mascote`: só o personagem e o balão, para a casca desktop. O estilo, nesse modo, é sempre o mascote e não é
+  // gravado: a preferência de quem usa a janela completa não muda por abrir o mascote (ADR-043).
+  const compacto = modoDaUrl(location.search) === 'mascote';
   const [sons, setSons] = useState(lerPref('ivox-sons') !== 'nao');
   const [economico, setEconomico] = useState(lerPref('ivox-economico') === 'sim');
   const [fundo, setFundo] = useState<FundoDaTela>(() => daLista(lerPref('ivox-fundo'), FUNDOS, 'padrao'));
@@ -323,6 +329,7 @@ function Janela({ aoSair, semSenha }: { aoSair: () => void; semSenha: boolean })
   useEffect(() => { gravarPref('ivox-atalhos', atalhos); }, [atalhos]);
   useEffect(() => { document.body.classList.toggle('foco', foco); gravarPref('ivox-foco', foco ? 'sim' : 'nao'); }, [foco]);
   useEffect(() => { gravarPref('ivox-centro', estilo); }, [estilo]);
+  useEffect(() => { document.body.classList.toggle('mascote', compacto); }, [compacto]);
   useEffect(() => { gravarPref('ivox-sons', sons ? 'sim' : 'nao'); }, [sons]);
   useEffect(() => { document.body.classList.toggle('economico', economico); gravarPref('ivox-economico', economico ? 'sim' : 'nao'); }, [economico]);
   useEffect(() => { motor.definirVolume(volume); gravarPref('ivox-volume', String(volume)); }, [volume, motor]);
@@ -467,6 +474,40 @@ function Janela({ aoSair, semSenha }: { aoSair: () => void; semSenha: boolean })
         : !modeloPronto ? `${saudacao} O reconhecimento de voz está desligado: escreva abaixo, ou carregue o modelo de voz para falar.`
           : `${saudacao} Como posso ajudar hoje? Fale comigo pelo microfone ou escreva abaixo.`;
 
+  if (compacto) {
+    const balao = balaoDoMascote(q ?? null);
+    return (
+      <div className="app-mascote">
+        {balao && (
+          <div className={`balao-mascote ${balao.tipo}`} role="status" aria-live="polite">
+            <span>{balao.texto}</span>
+            {balao.tipo === 'aprovacao' && q?.aprovacoes[0] && (
+              <div className="botoes">
+                <button className="btn primario" onClick={() => void conversaRef.current?.decidir(q.aprovacoes[0].txnId, 'approved')}>Aprovar</button>
+                <button className="btn" onClick={() => void conversaRef.current?.decidir(q.aprovacoes[0].txnId, 'rejected')}>Recusar</button>
+              </div>
+            )}
+          </div>
+        )}
+        <section className="centro" data-cor={estado} data-modelo={modeloPronto ? 'pronto' : 'desligado'}>
+          <Centro estado={estado} estilo="mascote" economico={economico} niveis={motor.niveis} tempo="" />
+        </section>
+        <div className="barra-mascote">
+          <button className={`icone mic ${micAberto ? 'ativo' : 'mudo'}`} onClick={botaoMic}
+            disabled={!!motor.semMicrofone || ligado !== 'ligado' || !modeloPronto || jeito === 'segurar'}
+            title={!modeloPronto ? 'Carregue o modelo de voz, na janela completa, para falar' : micAberto ? 'Silenciar o microfone' : 'Abrir o microfone'}>
+            <Icone d={micAberto ? 'M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3zM19 10v1a7 7 0 0 1-14 0v-1M12 18v4' : 'M2 2l20 20M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V5a3 3 0 0 0-5.9-.8M19 10v1a7 7 0 0 1-.6 2.9M5 10v1a7 7 0 0 0 11.5 5.4M12 18v4'} />
+          </button>
+          {parar && <button className="icone parar" onClick={() => void conversaRef.current?.parar()} title="Parar"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg></button>}
+          <button className="icone" onClick={() => window.open(location.pathname, '_blank', 'noopener')}
+            title="Abrir a janela completa: Ajustes, voz, histórico e modelo de voz">
+            <Icone d={ICONE_AJUSTES} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="app">
       <header>
@@ -485,7 +526,7 @@ function Janela({ aoSair, semSenha }: { aoSair: () => void; semSenha: boolean })
             </button>
           <button role="tab" aria-selected={aba === 'ajustes'} className={`botao-tema ${aba === 'ajustes' ? 'ativo' : ''}`}
             onClick={() => setAba('ajustes')} title="Ajustes: áudio, aparência, interação, recursos e conexão">
-            <Icone d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+            <Icone d={ICONE_AJUSTES} />
             <span>Ajustes</span>
           </button>
           </div>
