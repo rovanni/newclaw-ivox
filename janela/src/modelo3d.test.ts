@@ -65,7 +65,8 @@ describe('expressaoDoEstado (ADR-043)', () => {
     expect(expressaoDoEstado('aprovacao').salto).toBe(1);                                         // pede a atenção
     const erro = expressaoDoEstado('erro');
     expect(erro.triste).toBeGreaterThan(0.3);
-    expect(erro.palpebra[0]).toBeGreaterThanOrEqual(0.3);
+    expect(erro.palpebra[0]).toBeGreaterThanOrEqual(0.1);   // dúvida visível
+    expect(erro.palpebra[0]).toBeLessThanOrEqual(0.2);      // mas nunca cara de sono: o olho segue bem aberto
     expect(Object.keys(erro)).not.toContain('cor');                                               // o azul não muda
   });
 });
@@ -212,7 +213,7 @@ describe('o polvo carregado do GLB (ADR-043)', () => {
     rodar(polvo, 'ouvindo', 0, emFrente, 60, 0.05);  // entre piscadas
     const aberta = descida();
     rodar(polvo, 'erro', 0, emFrente, 120, 0.05);
-    expect(descida()).toBeGreaterThan(aberta + 0.6);
+    expect(descida()).toBeGreaterThan(aberta + 0.3);
 
     let boca!: THREE.Mesh;
     polvo.raiz.traverse((o) => { if (o instanceof THREE.Mesh && o.morphTargetDictionary && 'aberta' in o.morphTargetDictionary) boca = o; });

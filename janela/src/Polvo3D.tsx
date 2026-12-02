@@ -77,7 +77,7 @@ export function Polvo3D({ estado, nivel, economico }: Props) {
         const dv = meioAlto / Math.tan((camera.fov * Math.PI) / 360);
         const dh = meioLargo / (Math.tan((camera.fov * Math.PI) / 360) * aspecto);
         const d = Math.max(dv, dh) + tamanho.z * 0.25;
-        camera.position.set(centro.x, centro.y + d * 0.22, centro.z + d);
+        camera.position.set(centro.x, centro.y + d * 0.10, centro.z + d);
         camera.lookAt(centro.x, centro.y - tamanho.y * 0.04, centro.z);
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();

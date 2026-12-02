@@ -43,8 +43,8 @@ export function expressaoDoEstado(estado: EstadoDaTela): Expressao {
     case 'fila':      return { palpebra: [0.05, 0.05], sorriso: 0.2, triste: 0, inclinacao: 0.05, vigor: 1.4, atencao: 0.4, salto: 0 };
     case 'falando':   return { palpebra: [0, 0], sorriso: 0.5, triste: 0, inclinacao: 0, vigor: 1.5, atencao: 0.6, salto: 0 };
     case 'aprovacao': return { palpebra: [0, 0], sorriso: 0, triste: 0, inclinacao: -0.1, vigor: 2.2, atencao: 1, salto: 1 };
-    case 'erro':      return { palpebra: [0.30, 0.30], sorriso: 0, triste: 0.55, inclinacao: 0.18, vigor: 0.5, atencao: 0, salto: 0 };
-    default:          return { palpebra: [0, 0], sorriso: 0.45, triste: 0, inclinacao: 0, vigor: 1, atencao: 0.2, salto: 0 };  // pronto: relaxado
+    case 'erro':      return { palpebra: [0.14, 0.14], sorriso: 0, triste: 0.40, inclinacao: 0.08, vigor: 0.6, atencao: 0, salto: 0 };
+    default:          return { palpebra: [0, 0], sorriso: 0.55, triste: 0, inclinacao: 0, vigor: 1, atencao: 0.2, salto: 0 };  // pronto: relaxado
   }
 }
 
@@ -63,8 +63,8 @@ export function suavizar(atual: number, alvo: number, dt: number, taxa: number):
   return atual + (alvo - atual) * (1 - Math.exp(-taxa * Math.max(0, dt)));
 }
 
-/** Quanto, no máximo, a pupila gira. A íris cobre 40 graus do globo e a pele deixa aberta uma janela de cerca de 68: passar de 0,45 rad levaria a íris para debaixo da pele (há teste que mede isso no modelo). */
-export const GIRO_MAXIMO_DO_OLHO = 0.45;
+/** Quanto, no máximo, a pupila gira. A íris cobre 44 graus do globo e a pele deixa aberta uma janela de cerca de 66: passar de 0,30 rad levaria a íris para debaixo da pele (há teste que mede isso no modelo). */
+export const GIRO_MAXIMO_DO_OLHO = 0.30;
 
 /** Quanto a pálpebra gira para fechar: ela fica desenhada aberta, escondida na cabeça, a 172 graus de fechada. */
 export const GIRO_DA_PALPEBRA = (172 * Math.PI) / 180;
@@ -186,7 +186,7 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
       const yawMedio = (olhar[0].yaw + olhar[1].yaw) / 2;
       const pitchMedio = (olhar[0].pitch + olhar[1].pitch) / 2;
       // A cabeça acompanha pouco e tem limite: o movimento principal é da pupila.
-      const limiteDaCabeca = 0.3;
+      const limiteDaCabeca = 0.16;
       s.yaw = suavizar(s.yaw, THREE.MathUtils.clamp(yawMedio * (0.22 + 0.2 * e.atencao), -limiteDaCabeca, limiteDaCabeca), dt, 3.2);
       s.pitch = suavizar(s.pitch, THREE.MathUtils.clamp(pitchMedio * (0.14 + 0.16 * e.atencao), -limiteDaCabeca, limiteDaCabeca), dt, 3.2);
       s.palEsq = suavizar(s.palEsq, Math.max(e.palpebra[0], pisca), dt, pisca > 0 ? 40 : 7);
@@ -210,7 +210,7 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
       // O corpo: respira, vira um pouco para o cursor, inclina de lado e salta quando pede atenção.
       const respiracao = Math.sin(t * 1.7) * 0.012;
       corpo.girar(qa.copy(poe(qb, EIXO_Y, s.yaw)).multiply(poe(qc, EIXO_X, s.pitch + respiracao)).multiply(poe(qb, EIXO_Z, s.inclinacao + Math.sin(t * 0.6) * 0.015)));
-      raiz.position.y = Math.abs(Math.sin(t * 5)) * 0.16 * s.salto;  // o salto é no mundo (Y para cima), não no osso
+      raiz.position.y = Math.sin(t * 1.3) * 0.05 + Math.abs(Math.sin(t * 5)) * 0.16 * s.salto;  // flutua (sobe e desce devagar); o salto é no mundo (Y para cima), não no osso
 
       // Os tentáculos: cada um balança por conta própria, em fase e velocidade próprias, numa onda que corre da raiz à
       // ponta. O vigor do estado acelera a onda, mas a amplitude tem teto: tentáculo que se dobra demais perde a forma.
