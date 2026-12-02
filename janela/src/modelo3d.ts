@@ -63,8 +63,8 @@ export function suavizar(atual: number, alvo: number, dt: number, taxa: number):
   return atual + (alvo - atual) * (1 - Math.exp(-taxa * Math.max(0, dt)));
 }
 
-/** Quanto, no máximo, a pupila gira. A íris cobre 40 graus do globo; passar disso a levaria para debaixo da pálpebra. */
-export const GIRO_MAXIMO_DO_OLHO = 0.55;
+/** Quanto, no máximo, a pupila gira. A íris cobre 40 graus do globo e a pele deixa aberta uma janela de cerca de 68: passar de 0,45 rad levaria a íris para debaixo da pele (há teste que mede isso no modelo). */
+export const GIRO_MAXIMO_DO_OLHO = 0.45;
 
 /** Quanto a pálpebra gira para fechar: ela fica desenhada aberta, escondida na cabeça, a 172 graus de fechada. */
 export const GIRO_DA_PALPEBRA = (172 * Math.PI) / 180;

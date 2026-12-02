@@ -155,6 +155,35 @@ describe('o polvo carregado do GLB (ADR-043)', () => {
     polvo.descartar();
   });
 
+  it('com o giro máximo, a íris e a pupila continuam dentro da janela que a pele deixa aberta: o branco nunca vira para fora', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    polvo.raiz.updateMatrixWorld(true);
+    const vertices = (nome: string): THREE.Vector3[] => {
+      let achado: THREE.Mesh | null = null;
+      polvo.raiz.traverse((o) => { if (o instanceof THREE.Mesh && o.name.replace(/\./g, '') === nome) achado = o; });
+      expect(achado, nome).not.toBeNull();
+      const m = achado as unknown as THREE.Mesh;
+      const p = m.geometry.getAttribute('position');
+      return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
+    };
+    const media = (vs: THREE.Vector3[]) => vs.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / vs.length);
+    for (const lado of ['L', 'R']) {
+      const globo = vertices(`Globo${lado}`);
+      const centro = media(globo);
+      const raio = globo.reduce((a, v) => a + v.distanceTo(centro), 0) / globo.length;
+      const iris = vertices(`Iris${lado}`);
+      const frente = media(iris).sub(centro).normalize();
+      const angulo = (v: THREE.Vector3) => frente.angleTo(v.clone().sub(centro));
+      const meiaIris = Math.max(...iris.map(angulo));
+      const meiaPupila = Math.max(...vertices(`Pupila${lado}`).map(angulo));
+      // A pele (o aro) cobre o globo a partir do ponto em que sai da superfície dele: o menor ângulo de um vértice do aro que está fora do globo.
+      const janela = Math.min(...vertices(`Aro${lado}`).filter((v) => v.distanceTo(centro) >= raio * 0.99).map(angulo));
+      expect(meiaPupila, `pupila ${lado}`).toBeLessThan(meiaIris);
+      expect(meiaIris + GIRO_MAXIMO_DO_OLHO, `íris ${lado}: meia-abertura ${meiaIris.toFixed(3)} + giro, janela ${janela.toFixed(3)}`).toBeLessThan(janela);
+    }
+    polvo.descartar();
+  });
+
   it('o movimento é suave: de um quadro para o outro o olho não salta, nem quando o cursor troca de lado', async () => {
     const polvo = await carregarPolvo(arquivoDoPolvo());
     const osso = polvo.ossos.get('olho_L')!;
