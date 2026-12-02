@@ -9,7 +9,7 @@ entra no build servido pelo harness); as de desenvolvimento (Vite, TypeScript, V
 | Apache-2.0 | 1 |
 | BSD-2-Clause | 3 |
 | ISC | 1 |
-| MIT | 122 |
+| MIT | 123 |
 | OFL-1.1 | 2 |
 
 | Pacote | Versão | Licença |
@@ -130,6 +130,7 @@ entra no build servido pelo harness); as de desenvolvimento (Vite, TypeScript, V
 | space-separated-tokens | 2.0.2 | MIT |
 | stringify-entities | 4.0.4 | MIT |
 | style-to-object | 2.0.2 | MIT |
+| three | 0.187.0 | MIT |
 | trim-lines | 3.0.1 | MIT |
 | trough | 2.2.0 | MIT |
 | tslib | 2.8.1 | 0BSD |
