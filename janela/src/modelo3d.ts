@@ -1,260 +1,228 @@
 /**
- * O modelo 3D do polvo (ADR-043 do NewClaw, D4 revista em 02/12/2026: um polvo azul, amigável, em 3D, com olhos que
- * seguem o mouse). Tudo é gerado por código, com formas simples (esfera, tubos afunilados, esferas achatadas), sem
- * nenhum modelo, textura ou imagem de terceiros; as imagens de referência da operadora serviram só de ideia.
+ * O polvo azul em 3D (ADR-043 do NewClaw, D4 revista em 02/12/2026). O personagem é um modelo GLB feito no Blender
+ * (`newclaw-mascote/modelo/polvo.py`): corpo e tentáculos fundidos, ventosas, olhos com íris e pupila, pálpebras, boca com
+ * formas de rosto, esqueleto de 54 ossos. Este arquivo carrega o GLB e o anima a partir do estado real da janela.
  *
- * Este arquivo é o único que importa o `three`. A janela o carrega sob demanda (`import()` em `Polvo3D.tsx`), então a
- * janela completa não paga o peso da biblioteca enquanto o mascote não está em uso.
+ * Este é o único arquivo que importa o `three` e o carregador de GLB. A janela o carrega sob demanda (`import()` em
+ * `Polvo3D.tsx`), então a janela completa não paga o peso da biblioteca enquanto o mascote não está em uso.
  */
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { EstadoDaTela } from './estado';
 import type { Olhar } from './olhar';
 
-const AZUL = new THREE.Color(0x3b95f0);
-const CINZA = new THREE.Color(0x8a97a8);
-const ANGULOS_DOS_TENTACULOS = [-152, -114, -76, -38, 38, 76, 114, 152].map((g) => (g * Math.PI) / 180);
-const CENTRO_DA_CABECA = new THREE.Vector3(0, 0.55, 0);
+/** Onde o GLB é servido (`janela/public/mascote/polvo.glb`, copiado para `dist/` no build). */
+export const URL_DO_POLVO = '/mascote/polvo.glb';
 
-/**
- * Um tubo ao longo de `curva`, com o raio indo de `raio0` a `raio1`. O `TubeGeometry` do three não afunila, e um
- * tentáculo precisa terminar fino. Devolve as posições e as normais por anel; `aoLongo` e `aoRedor` são as divisões.
- */
-export function tuboAfunilado(curva: THREE.Curve<THREE.Vector3>, aoLongo: number, aoRedor: number, raio0: number, raio1: number): THREE.BufferGeometry {
-  const quadros = curva.computeFrenetFrames(aoLongo, false);
-  const posicoes: number[] = [];
-  const normais: number[] = [];
-  const indices: number[] = [];
-  const ponto = new THREE.Vector3();
-  for (let i = 0; i <= aoLongo; i++) {
-    const t = i / aoLongo;
-    curva.getPointAt(t, ponto);
-    const raio = raio0 + (raio1 - raio0) * Math.pow(t, 0.85);
-    const n = quadros.normals[i];
-    const b = quadros.binormals[i];
-    for (let j = 0; j <= aoRedor; j++) {
-      const a = (j / aoRedor) * Math.PI * 2;
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      const nx = c * n.x + s * b.x;
-      const ny = c * n.y + s * b.y;
-      const nz = c * n.z + s * b.z;
-      posicoes.push(ponto.x + raio * nx, ponto.y + raio * ny, ponto.z + raio * nz);
-      normais.push(nx, ny, nz);
-    }
-  }
-  const lado = aoRedor + 1;
-  for (let i = 0; i < aoLongo; i++) {
-    for (let j = 0; j < aoRedor; j++) {
-      const a = i * lado + j;
-      const b = (i + 1) * lado + j;
-      indices.push(a, a + 1, b, b, a + 1, b + 1);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(posicoes, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normais, 3));
-  geo.setIndex(indices);
-  return geo;
+// ─── Funções puras: expressão por estado, piscada e suavização ─────────────────────────────────────────────────────
+
+/** Como o rosto e o corpo ficam em cada estado. Tudo de 0 a 1, salvo a inclinação (radianos). */
+export interface Expressao {
+  /** Quanto cada pálpebra desce sobre o olho (esquerda, direita): 0 aberto, 1 fechado. */
+  palpebra: [number, number];
+  sorriso: number;
+  triste: number;
+  /** Inclinação da cabeça de lado (radianos); a curiosidade e a dúvida inclinam. */
+  inclinacao: number;
+  /** Quanto mais rápidos e amplos os tentáculos se mexem (1 = repouso). */
+  vigor: number;
+  /** Quanto o corpo avança para o cursor (atenção). */
+  atencao: number;
+  /** Salto de quem pede a atenção (0 a 1). */
+  salto: number;
 }
 
+/**
+ * A expressão de cada estado REAL da janela (`estadoDaTela`, que sai do motor de voz e do turno do NewClaw): nenhum
+ * estado é inventado aqui, só traduzido em rosto. O azul nunca muda: o erro é uma expressão de dúvida, não uma cor.
+ */
+export function expressaoDoEstado(estado: EstadoDaTela): Expressao {
+  switch (estado) {
+    case 'ouvindo':   return { palpebra: [0, 0], sorriso: 0.35, triste: 0, inclinacao: 0, vigor: 1.1, atencao: 1, salto: 0 };
+    case 'pensando':  return { palpebra: [0.34, 0], sorriso: 0, triste: 0, inclinacao: 0.12, vigor: 2.6, atencao: 0.3, salto: 0 };
+    case 'fila':      return { palpebra: [0.12, 0.12], sorriso: 0.2, triste: 0, inclinacao: 0.05, vigor: 1.4, atencao: 0.4, salto: 0 };
+    case 'falando':   return { palpebra: [0, 0], sorriso: 0.5, triste: 0, inclinacao: 0, vigor: 1.5, atencao: 0.6, salto: 0 };
+    case 'aprovacao': return { palpebra: [0, 0], sorriso: 0, triste: 0, inclinacao: -0.1, vigor: 2.2, atencao: 1, salto: 1 };
+    case 'erro':      return { palpebra: [0.42, 0.42], sorriso: 0, triste: 0.55, inclinacao: 0.18, vigor: 0.5, atencao: 0, salto: 0 };
+    default:          return { palpebra: [0.07, 0.07], sorriso: 0.45, triste: 0, inclinacao: 0, vigor: 1, atencao: 0.2, salto: 0 };  // pronto: relaxado
+  }
+}
+
+/** A piscada em `t` segundos: de 0 (aberto) a 1 (fechado). Determinística: várias por minuto, em instantes irregulares. */
+export function piscada(t: number): number {
+  const faixa = Math.floor(t / 1.7);
+  const r = Math.abs(Math.sin(faixa * 12.9898) * 43758.5453) % 1;
+  if (r > 0.42) return 0;
+  const inicio = faixa * 1.7 + r * 1.2;
+  const p = (t - inicio) / 0.16;
+  return p >= 0 && p <= 1 ? Math.sin(Math.PI * p) : 0;
+}
+
+/** Suavização que não depende da taxa de quadros: anda para o alvo, mais rápido com `taxa` maior (por segundo). */
+export function suavizar(atual: number, alvo: number, dt: number, taxa: number): number {
+  return atual + (alvo - atual) * (1 - Math.exp(-taxa * Math.max(0, dt)));
+}
+
+/** Quanto, no máximo, a pupila gira. A íris cobre 40 graus do globo; passar disso a levaria para debaixo da pálpebra. */
+export const GIRO_MAXIMO_DO_OLHO = 0.55;
+
+// ─── O polvo carregado ─────────────────────────────────────────────────────────────────────────────────────────────
+
 export interface Polvo3D {
-  raiz: THREE.Group;
-  /** Os grupos dos dois olhos (esquerdo, direito); o giro de cada um vem de `animar`. */
-  olhos: [THREE.Group, THREE.Group];
+  raiz: THREE.Object3D;
+  /** Os ossos de cada olho, para o teste e para quem precisa saber onde estão. */
+  ossos: Map<string, THREE.Object3D>;
   /** Os dois olhos no espaço do mundo, para a página projetar na tela e calcular para onde cada um olha. */
   posicoesDosOlhos(): [THREE.Vector3, THREE.Vector3];
-  /** Cor das ventosas e do brilho, a do estado (`--cor-voz`). Cor que o three não entende é ignorada. */
-  definirCorDoEstado(css: string): void;
-  /** Um quadro: `t` em segundos, o estado da tela, o volume (0 a 1) e o giro de cada olho. */
-  animar(t: number, estado: EstadoDaTela, nivel: number, olho: [Olhar, Olhar]): void;
+  /** O volume do conjunto, para enquadrar a câmera. */
+  caixa(): THREE.Box3;
+  /** Um quadro: o relógio `t` e o passo `dt` em segundos, o estado da tela, o volume (0 a 1) e o giro de cada olho. */
+  animar(t: number, dt: number, estado: EstadoDaTela, nivel: number, olhar: [Olhar, Olhar]): void;
   descartar(): void;
 }
 
-function materiais() {
-  return {
-    corpo: new THREE.MeshPhysicalMaterial({ color: AZUL.clone(), roughness: 0.34, clearcoat: 0.9, clearcoatRoughness: 0.22 }),
-    ventosa: new THREE.MeshStandardMaterial({ color: 0x4fe0ff, roughness: 0.38 }),
-    branco: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.05 }),
-    iris: new THREE.MeshStandardMaterial({ color: 0x9a5a2a, roughness: 0.3 }),
-    pupila: new THREE.MeshStandardMaterial({ color: 0x0b1a33, roughness: 0.2 }),
-    brilho: new THREE.MeshBasicMaterial({ color: 0xffffff }),
-    bochecha: new THREE.MeshStandardMaterial({ color: 0xff8fa8, roughness: 0.6, transparent: true, opacity: 0.55 }),
-    boca: new THREE.MeshStandardMaterial({ color: 0x0f3d7a, roughness: 0.5 }),
+/** Um osso que gira por rotações dadas no espaço do mundo, somadas ao repouso (a orientação dos ossos vem do Blender). */
+class Osso {
+  readonly q0: THREE.Quaternion;
+  readonly paiMundo = new THREE.Quaternion();
+  private readonly delta = new THREE.Quaternion();
+  constructor(readonly objeto: THREE.Object3D) {
+    this.q0 = objeto.quaternion.clone();
+  }
+  /** Guarda a orientação do pai no repouso (chamado uma vez, com as matrizes do mundo em dia). */
+  fixarRepouso(): void {
+    this.objeto.parent?.getWorldQuaternion(this.paiMundo);
+  }
+  /** `giro` é uma rotação do mundo: vira uma rotação local do osso, aplicada sobre o repouso. */
+  girar(giro: THREE.Quaternion): void {
+    this.delta.copy(this.paiMundo).invert().multiply(giro).multiply(this.paiMundo);
+    this.objeto.quaternion.copy(this.delta).multiply(this.q0);
+  }
+}
+
+const EIXO_X = new THREE.Vector3(1, 0, 0);
+const EIXO_Y = new THREE.Vector3(0, 1, 0);
+const EIXO_Z = new THREE.Vector3(0, 0, 1);
+
+export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3D> {
+  const carregador = new GLTFLoader();
+  const gltf = typeof fonte === 'string' ? await carregador.loadAsync(fonte) : await carregador.parseAsync(fonte, '');
+  const raiz = gltf.scene;
+  raiz.updateMatrixWorld(true);
+
+  const ossos = new Map<string, THREE.Object3D>();
+  raiz.traverse((o) => { if (o.name) ossos.set(o.name, o); });
+  const exige = (nome: string) => {
+    const o = ossos.get(nome);
+    if (!o) throw new Error(`o modelo do polvo não tem o osso "${nome}"`);
+    return new Osso(o);
   };
-}
-
-type Materiais = ReturnType<typeof materiais>;
-
-/** Ventosas ao longo de um tubo, do lado de `direcao(ponto)`, como uma `InstancedMesh` (um só desenho por trecho). */
-function ventosas(curva: THREE.Curve<THREE.Vector3>, de: number, ate: number, n: number, raio0: number, raio1: number,
-  direcao: (p: THREE.Vector3) => THREE.Vector3, geo: THREE.SphereGeometry, mat: THREE.Material): THREE.InstancedMesh {
-  const malha = new THREE.InstancedMesh(geo, mat, n);
-  const p = new THREE.Vector3();
-  const q = new THREE.Quaternion();
-  const m = new THREE.Matrix4();
-  const cima = new THREE.Vector3(0, 1, 0);
-  for (let i = 0; i < n; i++) {
-    const t = n === 1 ? de : de + ((ate - de) * i) / (n - 1);
-    curva.getPointAt(t, p);
-    const raio = raio0 + (raio1 - raio0) * Math.pow(t, 0.85);
-    const d = direcao(p).normalize();
-    const s = raio * 0.45;
-    q.setFromUnitVectors(cima, d);
-    m.compose(p.clone().addScaledVector(d, raio * 0.8), q, new THREE.Vector3(s, s * 0.4, s));
-    malha.setMatrixAt(i, m);
+  const corpo = exige('corpo');
+  // Os nomes dos ossos não levam ponto: o carregador do three tira os pontos dos nomes dos nós.
+  const olhoEsq = exige('olho_L');
+  const olhoDir = exige('olho_R');
+  const palpebraEsq = exige('palpebra_L');
+  const palpebraDir = exige('palpebra_R');
+  const tentaculos: Osso[][] = [];
+  for (let j = 0; ossos.has(`t${j}_0`); j++) {
+    const cadeia: Osso[] = [];
+    for (let k = 0; ossos.has(`t${j}_${k}`); k++) cadeia.push(exige(`t${j}_${k}`));
+    tentaculos.push(cadeia);
   }
-  malha.instanceMatrix.needsUpdate = true;
-  return malha;
-}
+  const todos = [corpo, olhoEsq, olhoDir, palpebraEsq, palpebraDir, ...tentaculos.flat()];
+  todos.forEach((o) => o.fixarRepouso());
 
-function tentaculo(theta: number, i: number, mat: Materiais, geoVentosa: THREE.SphereGeometry, descarte: THREE.BufferGeometry[]): THREE.Group {
-  const o = new THREE.Vector3(Math.sin(theta), 0, Math.cos(theta));
-  const cima = new THREE.Vector3(0, 1, 0);
-  const P = (adiante: number, y: number) => o.clone().multiplyScalar(adiante).add(new THREE.Vector3(0, y, 0));
-  // Os da frente ficam mais curtos e mais baixos; os dos lados e de trás, mais longos e mais altos, para o leque se abrir.
-  const frente = Math.max(0, Math.cos(theta));
-  const alcance = 2.35 - 0.7 * frente + 0.16 * Math.cos(i * 1.7);
-  const yPonta = -0.5 - 0.5 * frente;
-  const principal = new THREE.CatmullRomCurve3([P(0, 0), P(0.65 + 0.2 * (1 - frente), -0.32), P(1.45, yPonta * 0.8), P(alcance, yPonta)], false, 'centripetal');
-  const fim = P(alcance, yPonta);
-  // A ponta enrola para cima, uma espiral cujo raio encolhe (como nos polvos de brinquedo).
-  const r0 = 0.36 + 0.06 * Math.sin(i * 2.1);
-  const centro = fim.clone().addScaledVector(cima, r0);
-  const enrolado: THREE.Vector3[] = [];
-  const voltas = 1.55 * Math.PI;
-  for (let k = 0; k <= 18; k++) {
-    const a = -Math.PI / 2 + (voltas * k) / 18;
-    const r = r0 * (1 - 0.72 * (k / 18));
-    enrolado.push(centro.clone().addScaledVector(o, r * Math.cos(a)).addScaledVector(cima, r * Math.sin(a)));
-  }
-  const ponta = new THREE.CatmullRomCurve3(enrolado, false, 'centripetal');
+  // As formas de rosto da boca (aberta, triste, sorriso): índice de cada uma nos alvos de morfose.
+  const bocas: THREE.Mesh[] = [];
+  raiz.traverse((o) => { if (o instanceof THREE.Mesh && o.morphTargetDictionary && 'aberta' in o.morphTargetDictionary) bocas.push(o); });
 
-  const grupo = new THREE.Group();
-  const g1 = tuboAfunilado(principal, 56, 14, 0.28, 0.16);
-  const g2 = tuboAfunilado(ponta, 44, 12, 0.16, 0.04);
-  const gJunta = new THREE.SphereGeometry(0.16, 16, 12);
-  const gPonta = new THREE.SphereGeometry(0.04, 10, 8);
-  descarte.push(g1, g2, gJunta, gPonta);
-  grupo.add(new THREE.Mesh(g1, mat.corpo), new THREE.Mesh(g2, mat.corpo));
-  const junta = new THREE.Mesh(gJunta, mat.corpo);
-  junta.position.copy(fim);
-  const pontaMalha = new THREE.Mesh(gPonta, mat.corpo);
-  pontaMalha.position.copy(enrolado[enrolado.length - 1]);
-  grupo.add(junta, pontaMalha);
-  // Ventosas: no trecho de baixo, para baixo; no enrolado, para o centro da espiral.
-  grupo.add(ventosas(principal, 0.22, 0.95, 6, 0.28, 0.16, () => new THREE.Vector3(0, -1, 0.7), geoVentosa, mat.ventosa));
-  grupo.add(ventosas(ponta, 0.06, 0.92, 7, 0.16, 0.04, (p) => centro.clone().sub(p), geoVentosa, mat.ventosa));
-  grupo.position.set(0.5 * Math.sin(theta), 0.05, 0.5 * Math.cos(theta));
-  return grupo;
-}
+  const caixaDoModelo = new THREE.Box3().setFromObject(raiz);
+  const mundoEsq = new THREE.Vector3();
+  const mundoDir = new THREE.Vector3();
+  const qa = new THREE.Quaternion();
+  const qb = new THREE.Quaternion();
+  const qc = new THREE.Quaternion();
 
-function olho(lado: 1 | -1, mat: Materiais, descarte: THREE.BufferGeometry[]): THREE.Group {
-  const grupo = new THREE.Group();
-  const R = 0.27;
-  const esfera = new THREE.SphereGeometry(R, 32, 24);
-  // Calotas viradas para +z: a íris, a pupila e o reflexo.
-  const iris = new THREE.SphereGeometry(R * 1.01, 32, 16, 0, Math.PI * 2, 0, 0.62);
-  const pupila = new THREE.SphereGeometry(R * 1.02, 32, 16, 0, Math.PI * 2, 0, 0.34);
-  const reflexo = new THREE.SphereGeometry(0.045, 12, 10);
-  descarte.push(esfera, iris, pupila, reflexo);
-  grupo.add(new THREE.Mesh(esfera, mat.branco));
-  const virar = (m: THREE.Mesh) => { m.rotation.x = Math.PI / 2; return m; };
-  grupo.add(virar(new THREE.Mesh(iris, mat.iris)), virar(new THREE.Mesh(pupila, mat.pupila)));
-  const r = new THREE.Mesh(reflexo, mat.brilho);
-  r.position.set(0.085, 0.09, R * 0.93);
-  grupo.add(r);
-  grupo.position.set(0.4 * lado, CENTRO_DA_CABECA.y + 0.1, 0.8);
-  return grupo;
-}
+  // Estado suave do corpo e do rosto (seguem o alvo sem solavancos).
+  const s = { yaw: 0, pitch: 0, yawEsq: 0, pitchEsq: 0, yawDir: 0, pitchDir: 0, palEsq: 0, palDir: 0, sorriso: 0, triste: 0, aberta: 0, inclinacao: 0, vigor: 1, atencao: 0, salto: 0 };
 
-export function criarPolvo(): Polvo3D {
-  const mat = materiais();
-  const descarte: THREE.BufferGeometry[] = [];
-  const raiz = new THREE.Group();
-  const corpo = new THREE.Group();
-  raiz.add(corpo);
-
-  const cabeca = new THREE.SphereGeometry(1, 56, 40);
-  descarte.push(cabeca);
-  const malhaCabeca = new THREE.Mesh(cabeca, mat.corpo);
-  malhaCabeca.position.copy(CENTRO_DA_CABECA);
-  malhaCabeca.scale.set(1.02, 1.04, 0.97);
-  corpo.add(malhaCabeca);
-
-  const geoVentosa = new THREE.SphereGeometry(1, 12, 8);
-  descarte.push(geoVentosa);
-  const tentaculos = ANGULOS_DOS_TENTACULOS.map((a, i) => tentaculo(a, i, mat, geoVentosa, descarte));
-  tentaculos.forEach((t) => corpo.add(t));
-
-  const olhoEsq = olho(-1, mat, descarte);
-  const olhoDir = olho(1, mat, descarte);
-  corpo.add(olhoEsq, olhoDir);
-
-  const geoBochecha = new THREE.SphereGeometry(0.15, 16, 12);
-  descarte.push(geoBochecha);
-  for (const lado of [-1, 1] as const) {
-    const b = new THREE.Mesh(geoBochecha, mat.bochecha);
-    b.position.set(0.68 * lado, CENTRO_DA_CABECA.y - 0.18, 0.66);
-    b.rotation.y = 0.75 * lado;
-    b.scale.set(1.1, 0.62, 0.35);
-    corpo.add(b);
-  }
-
-  const geoBoca = new THREE.TorusGeometry(0.15, 0.026, 10, 28, Math.PI);
-  descarte.push(geoBoca);
-  const boca = new THREE.Mesh(geoBoca, mat.boca);
-  boca.position.set(0, CENTRO_DA_CABECA.y - 0.28, 0.93);
-  boca.rotation.z = Math.PI;  // o arco do torus é de cima; virado, vira sorriso
-  corpo.add(boca);
-
-  let cinza = 0;
-  const cor = new THREE.Color();
-  const mundo = [new THREE.Vector3(), new THREE.Vector3()] as [THREE.Vector3, THREE.Vector3];
+  const poe = (alvo: THREE.Quaternion, eixo: THREE.Vector3, angulo: number) => alvo.setFromAxisAngle(eixo, angulo);
 
   return {
     raiz,
-    olhos: [olhoEsq, olhoDir],
+    ossos,
     posicoesDosOlhos() {
       raiz.updateMatrixWorld(true);
-      olhoEsq.getWorldPosition(mundo[0]);
-      olhoDir.getWorldPosition(mundo[1]);
-      return mundo;
+      olhoEsq.objeto.getWorldPosition(mundoEsq);
+      olhoDir.objeto.getWorldPosition(mundoDir);
+      return [mundoEsq, mundoDir];
     },
-    definirCorDoEstado(css) {
-      try { mat.ventosa.color.set(css); } catch { /* cor desconhecida: fica a anterior */ }
-    },
-    animar(t, estado, nivel, olhar) {
-      const erro = estado === 'erro';
-      const vel = estado === 'pensando' ? 3.2 : estado === 'aprovacao' ? 4.6 : 1.2;
-      tentaculos.forEach((g, i) => {
-        g.rotation.z = erro ? 0 : Math.sin(t * vel + i * 0.9) * 0.05;
-        g.rotation.x = erro ? 0 : Math.cos(t * vel * 0.8 + i * 1.3) * 0.05;
+    caixa: () => caixaDoModelo,
+    animar(t, dt, estado, nivel, olhar) {
+      const e = expressaoDoEstado(estado);
+      const pisca = piscada(t);
+      // Alvos suaves: o olho é rápido; a cabeça, devagar; o rosto, no meio.
+      s.yawEsq = suavizar(s.yawEsq, THREE.MathUtils.clamp(olhar[0].yaw, -GIRO_MAXIMO_DO_OLHO, GIRO_MAXIMO_DO_OLHO), dt, 12);
+      s.pitchEsq = suavizar(s.pitchEsq, THREE.MathUtils.clamp(olhar[0].pitch, -GIRO_MAXIMO_DO_OLHO, GIRO_MAXIMO_DO_OLHO), dt, 12);
+      s.yawDir = suavizar(s.yawDir, THREE.MathUtils.clamp(olhar[1].yaw, -GIRO_MAXIMO_DO_OLHO, GIRO_MAXIMO_DO_OLHO), dt, 12);
+      s.pitchDir = suavizar(s.pitchDir, THREE.MathUtils.clamp(olhar[1].pitch, -GIRO_MAXIMO_DO_OLHO, GIRO_MAXIMO_DO_OLHO), dt, 12);
+      const yawMedio = (olhar[0].yaw + olhar[1].yaw) / 2;
+      const pitchMedio = (olhar[0].pitch + olhar[1].pitch) / 2;
+      // A cabeça acompanha pouco e tem limite: o movimento principal é da pupila.
+      const limiteDaCabeca = 0.3;
+      s.yaw = suavizar(s.yaw, THREE.MathUtils.clamp(yawMedio * (0.22 + 0.2 * e.atencao), -limiteDaCabeca, limiteDaCabeca), dt, 3.2);
+      s.pitch = suavizar(s.pitch, THREE.MathUtils.clamp(pitchMedio * (0.14 + 0.16 * e.atencao), -limiteDaCabeca, limiteDaCabeca), dt, 3.2);
+      s.palEsq = suavizar(s.palEsq, Math.max(e.palpebra[0], pisca), dt, pisca > 0 ? 40 : 7);
+      s.palDir = suavizar(s.palDir, Math.max(e.palpebra[1], pisca), dt, pisca > 0 ? 40 : 7);
+      s.sorriso = suavizar(s.sorriso, e.sorriso, dt, 5);
+      s.triste = suavizar(s.triste, e.triste, dt, 5);
+      s.aberta = suavizar(s.aberta, estado === 'falando' ? Math.min(1, nivel * 1.6) : 0, dt, 22);
+      s.inclinacao = suavizar(s.inclinacao, e.inclinacao, dt, 3);
+      s.vigor = suavizar(s.vigor, e.vigor, dt, 2.5);
+      s.atencao = suavizar(s.atencao, e.atencao, dt, 3);
+      s.salto = suavizar(s.salto, e.salto, dt, 8);
+
+      // Os olhos: o movimento principal. Rotação do mundo: guinada (para os lados) e arfada (para cima e para baixo).
+      for (const [osso, yaw, pitch] of [[olhoEsq, s.yawEsq, s.pitchEsq], [olhoDir, s.yawDir, s.pitchDir]] as const) {
+        osso.girar(qa.copy(poe(qb, EIXO_Y, yaw)).multiply(poe(qc, EIXO_X, pitch)));
+      }
+      // As pálpebras: descem em torno do eixo X, por cima do olho (a pálpebra aberta já fica levantada no modelo).
+      palpebraEsq.girar(poe(qa, EIXO_X, s.palEsq * 2.44));
+      palpebraDir.girar(poe(qa, EIXO_X, s.palDir * 2.44));
+
+      // O corpo: respira, vira um pouco para o cursor, inclina de lado e salta quando pede atenção.
+      const respiracao = Math.sin(t * 1.7) * 0.012;
+      corpo.girar(qa.copy(poe(qb, EIXO_Y, s.yaw)).multiply(poe(qc, EIXO_X, s.pitch + respiracao)).multiply(poe(qb, EIXO_Z, s.inclinacao + Math.sin(t * 0.6) * 0.015)));
+      raiz.position.y = Math.abs(Math.sin(t * 5)) * 0.16 * s.salto;  // o salto é no mundo (Y para cima), não no osso
+
+      // Os tentáculos: cada um balança por conta própria, em fases e velocidades diferentes; o vigor depende do estado.
+      tentaculos.forEach((cadeia, j) => {
+        const fase = j * 1.9;
+        const vel = (0.55 + 0.07 * j) * s.vigor;
+        cadeia.forEach((osso, k) => {
+          const peso = (k + 1) / cadeia.length;
+          const ondaA = Math.sin(t * vel * 2 + fase + k * 0.55) * 0.075 * peso * s.vigor;
+          const ondaB = Math.cos(t * vel * 1.6 + fase * 0.7 + k * 0.4) * 0.06 * peso * s.vigor;
+          osso.girar(qa.copy(poe(qb, EIXO_Y, ondaA)).multiply(poe(qc, EIXO_X, ondaB)));
+        });
       });
-      const respira = 1 + 0.014 * Math.sin(t * 1.6) + nivel * 0.05;
-      corpo.scale.setScalar(respira);
-      const salto = estado === 'aprovacao' ? Math.abs(Math.sin(t * 4.6)) * 0.22 : 0;
-      corpo.position.y = (erro ? -0.14 : 0) + salto;
-      // A cabeça acompanha um pouco o olhar; os olhos fazem o resto.
-      const yaw = (olhar[0].yaw + olhar[1].yaw) / 2;
-      const pitch = (olhar[0].pitch + olhar[1].pitch) / 2;
-      corpo.rotation.y += (yaw * 0.28 - corpo.rotation.y) * 0.12;
-      corpo.rotation.x += (pitch * 0.16 - corpo.rotation.x) * 0.12;
-      olhoEsq.rotation.set(olhar[0].pitch, olhar[0].yaw, 0);
-      olhoDir.rotation.set(olhar[1].pitch, olhar[1].yaw, 0);
-      const pisca = Math.sin(t * 1.25) > 0.985 ? 0.12 : 1;
-      const abertos = (erro ? 0.62 : estado === 'ouvindo' ? 1.1 : 1) * pisca;
-      olhoEsq.scale.set(1, abertos, 1);
-      olhoDir.scale.set(1, abertos, 1);
-      boca.scale.y = erro ? 1 : 1 + nivel * 2.2;
-      boca.rotation.z = erro ? 0 : Math.PI;
-      boca.position.y = CENTRO_DA_CABECA.y - (erro ? 0.4 : 0.28);
-      cinza += ((erro ? 1 : 0) - cinza) * 0.1;
-      cor.copy(AZUL).lerp(CINZA, cinza);
-      mat.corpo.color.copy(cor);
+
+      // A boca: sorriso, tristeza e abertura (a fala) como formas de rosto.
+      for (const boca of bocas) {
+        const d = boca.morphTargetDictionary!;
+        const infl = boca.morphTargetInfluences!;
+        infl[d.aberta] = s.aberta;
+        infl[d.triste] = s.triste;
+        infl[d.sorriso] = s.sorriso * (1 - s.aberta * 0.6);
+      }
     },
     descartar() {
-      descarte.forEach((g) => g.dispose());
-      Object.values(mat).forEach((m) => m.dispose());
+      raiz.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+        }
+      });
     },
   };
 }

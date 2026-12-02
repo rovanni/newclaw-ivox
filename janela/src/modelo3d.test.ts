@@ -1,75 +1,210 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { criarPolvo, tuboAfunilado } from './modelo3d';
+import type { EstadoDaTela } from './estado';
+import { carregarPolvo, expressaoDoEstado, GIRO_MAXIMO_DO_OLHO, piscada, suavizar } from './modelo3d';
 
-type Olhares = [{ yaw: number; pitch: number }, { yaw: number; pitch: number }];
-const emFrente: Olhares = [{ yaw: 0, pitch: 0 }, { yaw: 0, pitch: 0 }];
+const ESTADOS: EstadoDaTela[] = ['pronto', 'ouvindo', 'fila', 'pensando', 'falando', 'aprovacao', 'erro'];
+const emFrente: [{ yaw: number; pitch: number }, { yaw: number; pitch: number }] = [{ yaw: 0, pitch: 0 }, { yaw: 0, pitch: 0 }];
 
-describe('tuboAfunilado (ADR-043)', () => {
-  const curva = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, -0.5, 0), new THREE.Vector3(2, -0.4, 0.3), new THREE.Vector3(3, 0, 0.2)]);
+/** O GLB de verdade, o mesmo que a janela serve: o teste não usa um modelo de mentira. */
+function arquivoDoPolvo(): ArrayBuffer {
+  const b = readFileSync(fileURLToPath(new URL('../public/mascote/polvo.glb', import.meta.url)));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+}
 
-  it('tem um anel de vértices por divisão ao longo, todos finitos', () => {
-    const g = tuboAfunilado(curva, 20, 8, 0.3, 0.05);
-    expect(g.getAttribute('position').count).toBe(21 * 9);
-    expect(g.getAttribute('normal').count).toBe(21 * 9);
-    expect(g.getIndex()!.count).toBe(20 * 8 * 6);
-    for (const v of g.getAttribute('position').array) expect(Number.isFinite(v)).toBe(true);
+/** Roda `quadros` quadros a 60 por segundo e deixa as matrizes do mundo em dia. */
+function rodar(polvo: Awaited<ReturnType<typeof carregarPolvo>>, estado: EstadoDaTela, nivel: number, olhar: typeof emFrente, quadros = 90, t0 = 0) {
+  for (let i = 0; i < quadros; i++) polvo.animar(t0 + i / 60, 1 / 60, estado, nivel, olhar);
+  polvo.raiz.updateMatrixWorld(true);
+}
+
+const qMundo = (o: THREE.Object3D) => o.getWorldQuaternion(new THREE.Quaternion());
+/** A orientação do osso em relação ao corpo: o giro do olho sozinho, sem o da cabeça. */
+const qRelativa = (o: THREE.Object3D, corpo: THREE.Object3D) => qMundo(corpo).invert().multiply(qMundo(o));
+
+describe('expressaoDoEstado (ADR-043)', () => {
+  it('todo estado real da janela tem uma expressão, com valores no intervalo', () => {
+    for (const e of ESTADOS) {
+      const x = expressaoDoEstado(e);
+      for (const v of [...x.palpebra, x.sorriso, x.triste, x.atencao, x.salto]) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); }
+      expect(x.vigor).toBeGreaterThan(0);
+      expect(Number.isFinite(x.inclinacao)).toBe(true);
+    }
   });
 
-  it('afunila: o primeiro anel tem o raio de início e o último, o de fim', () => {
-    const g = tuboAfunilado(curva, 20, 8, 0.3, 0.05);
-    const pos = g.getAttribute('position');
-    const raioDoAnel = (anel: number, t: number) =>
-      new THREE.Vector3().fromBufferAttribute(pos, anel * 9).distanceTo(curva.getPointAt(t));
-    expect(raioDoAnel(0, 0)).toBeCloseTo(0.3, 2);
-    expect(raioDoAnel(20, 1)).toBeCloseTo(0.05, 2);
+  it('cada estado se distingue pelo rosto, e o erro é dúvida, não outra cor: boca triste e pálpebras meio fechadas', () => {
+    expect(expressaoDoEstado('ouvindo').palpebra).toEqual([0, 0]);                                // atento: olhos bem abertos
+    expect(expressaoDoEstado('pensando').palpebra[0]).not.toBe(expressaoDoEstado('pensando').palpebra[1]);  // curioso: assimétrico
+    expect(expressaoDoEstado('pensando').vigor).toBeGreaterThan(expressaoDoEstado('pronto').vigor);        // tentáculos mais ativos
+    expect(expressaoDoEstado('aprovacao').salto).toBe(1);                                         // pede a atenção
+    const erro = expressaoDoEstado('erro');
+    expect(erro.triste).toBeGreaterThan(0.3);
+    expect(erro.palpebra[0]).toBeGreaterThan(0.3);
+    expect(Object.keys(erro)).not.toContain('cor');                                               // o azul não muda
   });
 });
 
-describe('criarPolvo (ADR-043)', () => {
-  it('monta o corpo, com oito tentáculos, e os dois olhos em lados opostos', () => {
-    const polvo = criarPolvo();
-    const corpo = polvo.raiz.children[0];
-    const tentaculos = corpo.children.filter((c) => c instanceof THREE.Group && c !== polvo.olhos[0] && c !== polvo.olhos[1]);
-    expect(tentaculos).toHaveLength(8);
+describe('piscada e suavizar (ADR-043)', () => {
+  it('pisca de vez em quando, sem passar de 0 a 1, e fica de olho aberto na maior parte do tempo', () => {
+    let fechados = 0;
+    let piscou = 0;
+    let anterior = 0;
+    for (let i = 0; i < 6000; i++) {  // 60 s a 100 quadros por segundo
+      const p = piscada(i / 100);
+      expect(p).toBeGreaterThanOrEqual(0);
+      expect(p).toBeLessThanOrEqual(1);
+      if (p > 0.5) fechados++;
+      if (anterior === 0 && p > 0) piscou++;
+      anterior = p;
+    }
+    expect(piscou).toBeGreaterThanOrEqual(6);
+    expect(piscou).toBeLessThanOrEqual(30);
+    expect(fechados / 6000).toBeLessThan(0.1);
+    expect(piscada(12.34)).toBe(piscada(12.34));  // determinística
+  });
+
+  it('suavizar anda para o alvo sem passar dele e não depende da taxa de quadros', () => {
+    expect(suavizar(0, 1, 0, 10)).toBe(0);
+    expect(suavizar(0, 1, 100, 10)).toBeCloseTo(1, 9);
+    const umPasso = suavizar(0, 1, 0.1, 8);
+    const doisPassos = suavizar(suavizar(0, 1, 0.05, 8), 1, 0.05, 8);
+    expect(umPasso).toBeCloseTo(doisPassos, 9);
+    expect(umPasso).toBeGreaterThan(0);
+    expect(umPasso).toBeLessThan(1);
+  });
+});
+
+describe('o polvo carregado do GLB (ADR-043)', () => {
+  it('traz o esqueleto: corpo, olhos, pálpebras e oito tentáculos de seis ossos', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    for (const nome of ['raiz', 'corpo', 'olho_L', 'olho_R', 'palpebra_L', 'palpebra_R', 't0_0', 't7_5']) expect(polvo.ossos.has(nome), nome).toBe(true);
+    expect(polvo.ossos.has('t8_0')).toBe(false);
+    expect(polvo.ossos.has('t0_6')).toBe(false);
     const [esq, dir] = polvo.posicoesDosOlhos();
-    expect(esq.x).toBeLessThan(0);
-    expect(dir.x).toBeGreaterThan(0);
+    expect(Math.sign(esq.x)).toBe(-Math.sign(dir.x));  // olhos em lados opostos
     polvo.descartar();
   });
 
-  it('cada olho gira para onde o olhar manda, e a cabeça acompanha um pouco', () => {
-    const polvo = criarPolvo();
-    polvo.animar(0, 'pronto', 0, [{ yaw: 0.5, pitch: -0.3 }, { yaw: 0.4, pitch: -0.2 }]);
-    expect(polvo.olhos[0].rotation.y).toBeCloseTo(0.5, 9);
-    expect(polvo.olhos[0].rotation.x).toBeCloseTo(-0.3, 9);
-    expect(polvo.olhos[1].rotation.y).toBeCloseTo(0.4, 9);
-    for (let i = 0; i < 60; i++) polvo.animar(i / 60, 'pronto', 0, [{ yaw: 0.5, pitch: 0 }, { yaw: 0.5, pitch: 0 }]);
-    expect(polvo.raiz.children[0].rotation.y).toBeGreaterThan(0.05);  // a cabeça virou para a direita
+  it('a boca tem as formas de rosto aberta, triste e sorriso, e há malhas de pele, ventosas, olhos e pálpebras', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const nomes: string[] = [];
+    let boca: THREE.Mesh | null = null;
+    polvo.raiz.traverse((o) => { if (o instanceof THREE.Mesh) { nomes.push(o.name); if (o.morphTargetDictionary && 'aberta' in o.morphTargetDictionary) boca = o; } });
+    expect(boca).not.toBeNull();
+    expect(Object.keys((boca as unknown as THREE.Mesh).morphTargetDictionary!).sort()).toEqual(['aberta', 'sorriso', 'triste']);
+    for (const parte of ['Ventosas', 'Globo.L', 'Globo.R', 'Palpebra.L', 'Iris.L', 'Pupila.R']) expect(nomes.some((n) => n.replace(/\./g, '') === parte.replace(/\./g, ''))).toBe(true);
     polvo.descartar();
   });
 
-  it('o estado muda o corpo: erro murcha, aprovação salta, e o volume abre a boca', () => {
-    const polvo = criarPolvo();
-    const corpo = polvo.raiz.children[0];
-    polvo.animar(0.34, 'erro', 0, emFrente);
-    expect(corpo.position.y).toBeLessThan(0);
-    polvo.animar(0.34, 'aprovacao', 0, emFrente);
-    expect(corpo.position.y).toBeGreaterThan(0);
-    polvo.animar(0.34, 'pronto', 0, emFrente);
-    expect(corpo.position.y).toBe(0);
-    const boca = corpo.children.find((c) => c instanceof THREE.Mesh && (c.geometry as THREE.BufferGeometry).type === 'TorusGeometry')!;
-    polvo.animar(0.34, 'falando', 0, emFrente);
-    const fechada = boca.scale.y;
-    polvo.animar(0.34, 'falando', 0.9, emFrente);
-    expect(boca.scale.y).toBeGreaterThan(fechada * 2);
+  it('os olhos giram para onde o olhar manda: a frente do olho aponta para o lado e para cima ou baixo certos', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const osso = polvo.ossos.get('olho_L')!;
+    polvo.raiz.updateMatrixWorld(true);
+    const repouso = qMundo(osso);
+    const frente = (): THREE.Vector3 => new THREE.Vector3(0, 0, 1).applyQuaternion(qMundo(osso).multiply(repouso.clone().invert()));
+
+    rodar(polvo, 'pronto', 0, [{ yaw: 0.45, pitch: 0 }, { yaw: 0.45, pitch: 0 }], 120);
+    expect(frente().x).toBeGreaterThan(0.3);                        // olha para a direita da tela
+    rodar(polvo, 'pronto', 0, [{ yaw: -0.45, pitch: 0 }, { yaw: -0.45, pitch: 0 }], 120);
+    expect(frente().x).toBeLessThan(-0.3);
+    rodar(polvo, 'pronto', 0, [{ yaw: 0, pitch: 0.4 }, { yaw: 0, pitch: 0.4 }], 120);
+    expect(frente().y).toBeLessThan(-0.25);                         // pitch positivo olha para baixo
+    rodar(polvo, 'pronto', 0, [{ yaw: 0, pitch: -0.4 }, { yaw: 0, pitch: -0.4 }], 120);
+    expect(frente().y).toBeGreaterThan(0.25);
     polvo.descartar();
   });
 
-  it('cor de estado que o three não entende é ignorada, sem quebrar', () => {
-    const polvo = criarPolvo();
-    expect(() => polvo.definirCorDoEstado('')).not.toThrow();
-    expect(() => polvo.definirCorDoEstado('#ffd400')).not.toThrow();
+  it('o giro da pupila tem limite: mesmo com o cursor muito longe, ela não passa do giro máximo, e a cabeça também tem o seu', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const osso = polvo.ossos.get('olho_R')!;
+    const corpo = polvo.ossos.get('corpo')!;
+    polvo.raiz.updateMatrixWorld(true);
+    const repouso = qRelativa(osso, corpo);
+    const repousoDaCabeca = qMundo(corpo);
+    rodar(polvo, 'pronto', 0, [{ yaw: 3, pitch: 0 }, { yaw: 3, pitch: 0 }], 300);
+    const giroDoOlho = qRelativa(osso, corpo).angleTo(repouso);
+    expect(giroDoOlho).toBeLessThanOrEqual(GIRO_MAXIMO_DO_OLHO + 0.02);
+    expect(giroDoOlho).toBeGreaterThan(GIRO_MAXIMO_DO_OLHO - 0.05);
+    expect(qMundo(corpo).angleTo(repousoDaCabeca)).toBeLessThan(0.45);  // a cabeça só acompanha um pouco
     polvo.descartar();
+  });
+
+  it('o movimento é suave: de um quadro para o outro o olho não salta, nem quando o cursor troca de lado', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const osso = polvo.ossos.get('olho_L')!;
+    const corpo = polvo.ossos.get('corpo')!;
+    let anterior = qRelativa(osso, corpo);
+    let maiorSalto = 0;
+    for (let i = 0; i < 120; i++) {
+      const alvo = i < 60 ? { yaw: 0.5, pitch: 0 } : { yaw: -0.5, pitch: 0 };
+      polvo.animar(i / 60, 1 / 60, 'pronto', 0, [alvo, alvo]);
+      polvo.raiz.updateMatrixWorld(true);
+      const agora = qRelativa(osso, corpo);
+      maiorSalto = Math.max(maiorSalto, anterior.angleTo(agora));
+      anterior = agora;
+    }
+    expect(maiorSalto).toBeGreaterThan(0.01);   // mexe de verdade
+    expect(maiorSalto).toBeLessThan(0.2);       // rad por quadro: percorre o caminho, não teletransporta
+    polvo.descartar();
+  });
+
+  it('as pálpebras descem no erro e na dúvida, sobem ao ouvir, e a boca abre com a fala', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const lid = polvo.ossos.get('palpebra_L')!;
+    polvo.raiz.updateMatrixWorld(true);
+    const repouso = qMundo(lid);
+    const descida = () => qMundo(lid).angleTo(repouso);
+    rodar(polvo, 'ouvindo', 0, emFrente, 60, 0.05);  // entre piscadas
+    const aberta = descida();
+    rodar(polvo, 'erro', 0, emFrente, 120, 0.05);
+    expect(descida()).toBeGreaterThan(aberta + 0.6);
+
+    let boca!: THREE.Mesh;
+    polvo.raiz.traverse((o) => { if (o instanceof THREE.Mesh && o.morphTargetDictionary && 'aberta' in o.morphTargetDictionary) boca = o; });
+    const i = boca.morphTargetDictionary!.aberta;
+    rodar(polvo, 'pronto', 0.9, emFrente, 60);
+    expect(boca.morphTargetInfluences![i]).toBeLessThan(0.05);            // só abre quando o estado real é "falando"
+    rodar(polvo, 'falando', 0.9, emFrente, 60);
+    expect(boca.morphTargetInfluences![i]).toBeGreaterThan(0.5);
+    polvo.descartar();
+  });
+
+  it('os tentáculos se mexem por conta própria, e mais no pensando do que parado', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const ponta = polvo.ossos.get('t3_5')!;
+    const percurso = (estado: EstadoDaTela) => {
+      rodar(polvo, estado, 0, emFrente, 120, 0);  // acomoda o vigor do estado
+      let total = 0;
+      let ant = ponta.getWorldPosition(new THREE.Vector3());
+      for (let i = 0; i < 240; i++) {
+        polvo.animar(2 + i / 60, 1 / 60, estado, 0, emFrente);
+        polvo.raiz.updateMatrixWorld(true);
+        const p = ponta.getWorldPosition(new THREE.Vector3());
+        total += p.distanceTo(ant);
+        ant = p;
+      }
+      return total;
+    };
+    const parado = percurso('pronto');
+    const pensando = percurso('pensando');
+    expect(parado).toBeGreaterThan(0.05);
+    expect(pensando).toBeGreaterThan(parado * 1.5);
+    polvo.descartar();
+  });
+
+  it('um GLB sem o esqueleto do polvo é recusado com a causa, sem adivinhar', async () => {
+    const json = new TextEncoder().encode(JSON.stringify({ asset: { version: '2.0' }, scenes: [{ nodes: [] }], scene: 0 }) + '   ');
+    const cabeca = new DataView(new ArrayBuffer(20));
+    cabeca.setUint32(0, 0x46546c67, true);          // "glTF"
+    cabeca.setUint32(4, 2, true);
+    cabeca.setUint32(8, 20 + json.byteLength, true);
+    cabeca.setUint32(12, json.byteLength, true);
+    cabeca.setUint32(16, 0x4e4f534a, true);         // "JSON"
+    const glb = new Uint8Array(20 + json.byteLength);
+    glb.set(new Uint8Array(cabeca.buffer), 0);
+    glb.set(json, 20);
+    await expect(carregarPolvo(glb.buffer)).rejects.toThrow(/não tem o osso "corpo"/);
   });
 });

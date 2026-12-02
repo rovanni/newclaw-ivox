@@ -524,7 +524,7 @@ body.mascote, html:has(body.mascote) { background: transparent; }
 /* `order: 0`: a regra de telas estreitas da janela completa (`.centro { order: 1 }`) jogava o personagem para depois da barra. */
 .app-mascote .centro { width: 100%; flex: none; order: 0; }
 /* 48 dvh para o personagem + até 34 dvh de balão + a barra cabem na janela sem rolar. */
-.app-mascote .globo-area { width: min(100%, 48dvh); margin: 0 auto; }
+.app-mascote .globo-area { width: min(100%, 78dvh); aspect-ratio: 1.3; margin: 0 auto; }
 .balao-mascote { background: var(--painel); border: 1px solid var(--borda-forte); border-radius: 16px; padding: 10px 14px; max-width: 100%;
   font-size: 14px; line-height: 1.35; box-shadow: var(--sombra); max-height: 34dvh; overflow: auto; }
 .balao-mascote.erro, .balao-mascote.aprovacao { border-color: var(--erro); }
