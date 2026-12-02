@@ -397,6 +397,22 @@ describe('Conversa — corrigir e reenviar (ADR-039 do NewClaw)', () => {
     const m = ultimo().mensagens;
     expect(m[0]).toMatchObject({ quem: 'voce', corrigida: true });
     expect(m[m.length - 1]).toMatchObject({ quem: 'voce', texto: 'Qual a previsão do tempo para Cornélio Procópio?', correcao: true });
+    expect(turnos.modalidades).toEqual([undefined, undefined]);   // ADR-048: pedido digitado, correção também sem modalidade
+  });
+
+  it('ADR-048: a correção de um pedido falado continua com modalidade "fala" (a resposta ainda é ouvida)', async () => {
+    const { c, relogio, turnos } = montar();
+    c.pessoaComecouAFalar();
+    c.pessoaParouDeFalar();
+    c.transcricao('Vai chover em Cornelia Procobre?', true);
+    relogio.andar(1000);
+    await tick();
+    turnos.terminar('t1', { kind: 'finished', delivery: { kind: 'delivered', text: 'Qual cidade?', attachments: [] } });
+    await tick();
+    expect(c.corrigirEReenviar(0, 'Vai chover em Cornélio Procópio?')).toBe(true);
+    await tick();
+    expect(turnos.enviados).toEqual(['Vai chover em Cornelia Procobre?', 'Vai chover em Cornélio Procópio?']);
+    expect(turnos.modalidades).toEqual(['fala', 'fala']);
   });
 
   it('Parar e corrigir: para o pedido errado na hora, a tela sai da fila, e a resposta dele é descartada', async () => {
