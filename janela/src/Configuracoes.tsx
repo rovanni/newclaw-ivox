@@ -120,12 +120,17 @@ function Segmento<T extends string>({ valor, opcoes, aoMudar, rotulo }: {
 export function Configuracoes(p: Props) {
   const [grupo, setGrupo] = useState<Grupo>(p.grupoInicial ?? 'audio');
   const caixa = useRef<HTMLDivElement>(null);
+  // O foco vai para a caixa uma vez, ao abrir. Antes o efeito dependia de `p`, que é um objeto novo a cada renderização;
+  // o relógio da janela renderiza a cada 500 ms, então a caixa tomava o foco de volta e fechava a lista de vozes aberta
+  // (achado de 01/12/2026). O Esc lê o `aoFechar` mais recente pela referência, sem refazer o efeito.
+  const aoFechar = useRef(p.aoFechar);
+  aoFechar.current = p.aoFechar;
   useEffect(() => {
     caixa.current?.focus();
-    const tecla = (ev: globalThis.KeyboardEvent) => { if (ev.key === 'Escape') p.aoFechar(); };
+    const tecla = (ev: globalThis.KeyboardEvent) => { if (ev.key === 'Escape') aoFechar.current(); };
     addEventListener('keydown', tecla);
     return () => removeEventListener('keydown', tecla);
-  }, [p]);
+  }, []);
 
   return (
     <div className="ajustes-pagina" role="tabpanel">
