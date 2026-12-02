@@ -259,8 +259,10 @@ export class Conversa {
     const original = this.mensagens[indice];
     if (!t || !original || original.quem !== 'voce') return false;
     this.mensagens = this.mensagens.map((m, i) => (i === indice ? { ...m, corrigida: true } : m));
-    if (this.emAndamento()) void this.pararParaCorrigir().then(() => this.enviar(t, false, true));
-    else void this.enviar(t, false, true);
+    // ADR-048 do NewClaw: a correção substitui o pedido original; se ele foi falado, a resposta continua sendo ouvida.
+    const fala = original.porVoz === true;
+    if (this.emAndamento()) void this.pararParaCorrigir().then(() => this.enviar(t, false, true, fala));
+    else void this.enviar(t, false, true, fala);
     return true;
   }
 
@@ -351,14 +353,16 @@ export class Conversa {
     this.cancelarEnvio = null;
   }
 
-  private async enviar(texto: string, porVoz: boolean, correcao = false): Promise<void> {
+  private async enviar(texto: string, porVoz: boolean, correcao = false, fala = porVoz): Promise<void> {
     this.mensagens = [...this.mensagens, { quem: 'voce', texto, em: this.relogio.agora(), porVoz, ...(correcao ? { correcao } : {}) }];
     this.publicar();
     const geracao = this.geracao;
     this.enviando++;
     let r: Awaited<ReturnType<ClienteDoTurno['send']>>;
     try {
-      r = await this.o.turnos.send({ sessionId: this.sessionId, message: texto });
+      // ADR-048 do NewClaw: pedido falado (ou a correção de um pedido falado) leva `modalidade: 'fala'` (o NewClaw responde
+      // curto, para o ouvido). Texto digitado vai sem o campo, como antes.
+      r = await this.o.turnos.send({ sessionId: this.sessionId, message: texto, ...(fala ? { modalidade: 'fala' as const } : {}) });
     } finally {
       this.enviando--;
     }
