@@ -181,8 +181,8 @@ export function Configuracoes(p: Props) {
             <Linha rotulo="Fundo" dica="A cor atrás de tudo; no tema claro, a versão clara de cada uma">
               <Segmento rotulo="Fundo" valor={p.fundo} aoMudar={p.aoMudarFundo} opcoes={NOMES_DOS_FUNDOS} />
             </Linha>
-            <Linha rotulo="Centro" dica="Os dois reagem aos mesmos estados reais">
-              <Segmento rotulo="Estilo do centro" valor={p.estilo} aoMudar={p.aoMudarEstilo} opcoes={[['circulo', 'Círculo'], ['particulas', 'Partículas']]} />
+            <Linha rotulo="Centro" dica="Os três reagem aos mesmos estados reais">
+              <Segmento rotulo="Estilo do centro" valor={p.estilo} aoMudar={p.aoMudarEstilo} opcoes={[['circulo', 'Círculo'], ['particulas', 'Partículas'], ['mascote', 'Mascote']]} />
             </Linha>
             <Linha rotulo="Cores do centro" dica="Por estado: azul ao ouvir, amarelo quando o NewClaw pensa ou fala. Uma cor só: tudo nela; aprovação e erro continuam vermelhos">
               <Segmento rotulo="Cores do centro" valor={p.cores} aoMudar={p.aoMudarCores} opcoes={NOMES_DAS_CORES} />

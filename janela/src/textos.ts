@@ -22,6 +22,32 @@ export function seloDoResultado(r: ResultadoDaTarefa | undefined): string | null
   }
 }
 
+/** O balão do mascote: o que ele mostra agora. `null` é balão fechado (nada a dizer). */
+export interface BalaoDoMascote {
+  tipo: 'voce' | 'fala' | 'trabalho' | 'aprovacao' | 'erro';
+  texto: string;
+}
+
+/**
+ * Decide o balão a partir do quadro, sem texto novo: tudo vem do que a janela já sabe (a legenda da pessoa, a frase em
+ * curso, o progresso do NewClaw, a ação que espera aprovação, o motivo do erro). O mascote não inventa fala (ADR-043).
+ * Pronto e fila ficam sem balão: o personagem já mostra o estado.
+ */
+export function balaoDoMascote(q: Quadro | null): BalaoDoMascote | null {
+  if (!q) return null;
+  switch (q.estado) {
+    case 'erro': return { tipo: 'erro', texto: q.fatos.erro ?? 'Erro' };
+    case 'aprovacao': return { tipo: 'aprovacao', texto: q.aprovacoes[0]?.detail || q.aprovacoes[0]?.tool || 'Uma ação espera a sua aprovação' };
+    case 'ouvindo': return q.legenda ? { tipo: 'voce', texto: q.legenda } : null;
+    case 'falando': {
+      const frase = q.fala?.fraseAtual ?? q.fala?.texto ?? '';
+      return frase ? { tipo: 'fala', texto: frase } : null;
+    }
+    case 'pensando': return { tipo: 'trabalho', texto: detalhe(q) };  // o mesmo texto da linha de detalhe da janela completa
+    default: return null;
+  }
+}
+
 /** A linha de detalhe embaixo do centro: o que está acontecendo, em palavras. */
 export function detalhe(q: Quadro): string {
   switch (q.estado) {

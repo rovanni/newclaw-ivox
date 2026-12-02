@@ -8,8 +8,10 @@ import { useEffect, useRef } from 'react';
 import type { EstadoDaTela } from './estado';
 import { NOMES } from './estado';
 import type { Niveis } from './motor';
+import { Garra } from './Garra';
 
-export type EstiloDoCentro = 'circulo' | 'particulas';
+/** `mascote` é o personagem da ADR-043 do NewClaw: o mesmo estado e o mesmo volume, em outro desenho. */
+export type EstiloDoCentro = 'circulo' | 'particulas' | 'mascote';
 
 const N_BARRAS = 96;
 const R0 = 104;
@@ -159,7 +161,10 @@ export function Centro({ estado, estilo, economico, niveis, tempo }: Props) {
       t += economico ? 0.1 : 0.05;
       suave += (nivelAgora(e) - suave) * 0.3;
       const ehNewClaw = e === 'falando';
-      if (s === 'particulas') {
+      if (s === 'mascote') {
+        // O desenho da garra lê o volume pela variável CSS; o movimento de cada estado é do CSS.
+        area.current!.style.setProperty('--nivel', suave.toFixed(3));
+      } else if (s === 'particulas') {
         desenharParticulas(e, ehNewClaw, economico);
       } else {
         // Você fala: as barras em volta reagem (o som "entra"). O NewClaw fala: a luz pulsa e saem ondas (o som "sai").
@@ -197,6 +202,7 @@ export function Centro({ estado, estilo, economico, niveis, tempo }: Props) {
   return (
     <div className="globo-area" data-centro={estilo} ref={area}>
       <canvas className="particulas" ref={tela} aria-hidden="true" />
+      <Garra />
       <div className="estado-centro" aria-live="polite">
         <b><span className="ponto" />{NOMES[estado]}</b>
         <small>{tempo}</small>

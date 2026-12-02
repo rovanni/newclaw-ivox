@@ -106,6 +106,16 @@ export const TEMAS: Tema[] = ['escuro', 'claro', 'neon'];
 export type FundoDaTela = 'padrao' | 'azul-claro' | 'marinho' | 'grafite';
 export const FUNDOS: FundoDaTela[] = ['padrao', 'azul-claro', 'marinho', 'grafite'];
 
+/**
+ * Como a janela se apresenta (ADR-043 do NewClaw): `completo` é a janela de sempre; `mascote` é só o personagem com um
+ * balão, para a casca desktop abrir numa janela transparente. É o endereço que decide (`?modo=mascote`): a casca não
+ * tem lógica própria, só abre esta página. Valor ausente ou desconhecido é o modo completo, nunca um palpite.
+ */
+export type ModoDaJanela = 'completo' | 'mascote';
+export function modoDaUrl(busca: string): ModoDaJanela {
+  return new URLSearchParams(busca).get('modo') === 'mascote' ? 'mascote' : 'completo';
+}
+
 /** Preferência lida do navegador: valor fora da lista (antigo ou editado) vira o padrão. */
 export function daLista<T extends string>(valor: string | null, lista: readonly T[], padrao: T): T {
   return lista.includes(valor as T) ? (valor as T) : padrao;

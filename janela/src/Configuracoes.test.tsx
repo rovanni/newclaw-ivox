@@ -69,4 +69,9 @@ describe('ajustes', () => {
     expect(h).toMatch(/aria-checked="true" class="ativo">Azul</);
     expect(h).toMatch(/aria-checked="true" class="ativo">Somem ao começar</);
   });
+
+  it('aparência oferece o estilo Mascote ao lado de Círculo e Partículas (ADR-043)', () => {
+    const h = renderToStaticMarkup(<Configuracoes {...base} grupoInicial="aparencia" />);
+    for (const e of ['Círculo', 'Partículas', 'Mascote']) expect(h).toContain(`>${e}</button>`);
+  });
 });
