@@ -53,13 +53,13 @@ export function Polvo3D({ estado, nivel, economico }: Props) {
 
       renderer.setClearColor(0x000000, 0);
       renderer.toneMapping = three.NeutralToneMapping;  // mantém o azul saturado (o ACES o desbotava)
-      renderer.toneMappingExposure = 1.2;
+      renderer.toneMappingExposure = 1.25;
       const cena = new three.Scene();
       // Luz de estúdio suave (reflexos de verdade no verniz) mais uma luz principal e um contraluz azulado.
       const gerador = new three.PMREMGenerator(renderer);
       cena.environment = gerador.fromScene(new sala.RoomEnvironment(), 0.04).texture;
-      cena.environmentIntensity = 0.45;
-      const principal = new three.DirectionalLight(0xfff3e6, 2.8);
+      cena.environmentIntensity = 0.22;
+      const principal = new three.DirectionalLight(0xfff3e6, 3.2);
       principal.position.set(3, 6, 7);
       const contraluz = new three.DirectionalLight(0x7fc0ff, 1.4);
       contraluz.position.set(-5, 3, -4);

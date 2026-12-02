@@ -8,10 +8,33 @@ import { carregarPolvo, expressaoDoEstado, GIRO_MAXIMO_DO_OLHO, piscada, suaviza
 const ESTADOS: EstadoDaTela[] = ['pronto', 'ouvindo', 'fila', 'pensando', 'falando', 'aprovacao', 'erro'];
 const emFrente: [{ yaw: number; pitch: number }, { yaw: number; pitch: number }] = [{ yaw: 0, pitch: 0 }, { yaw: 0, pitch: 0 }];
 
-/** O GLB de verdade, o mesmo que a janela serve: o teste não usa um modelo de mentira. */
+/**
+ * O GLB de verdade, o mesmo que a janela serve, sem as imagens (o Node não decodifica texturas): o teste mexe em ossos,
+ * formas de rosto e malhas, e nada disso depende da textura da pele. Tira `images`, `textures` e as referências a elas.
+ */
 function arquivoDoPolvo(): ArrayBuffer {
   const b = readFileSync(fileURLToPath(new URL('../public/mascote/polvo.glb', import.meta.url)));
-  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  const n = new DataView(buf).getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, n)));
+  delete json.images;
+  delete json.textures;
+  delete json.samplers;
+  for (const m of json.materials) delete m.normalTexture;
+  const novo = new TextEncoder().encode(JSON.stringify(json));
+  const js = new Uint8Array(novo.length + ((4 - (novo.length % 4)) % 4)).fill(0x20);
+  js.set(novo);
+  const resto = new Uint8Array(buf, 20 + n + ((4 - (n % 4)) % 4));
+  const saida = new Uint8Array(20 + js.length + resto.length);
+  const dv = new DataView(saida.buffer);
+  dv.setUint32(0, 0x46546c67, true);
+  dv.setUint32(4, 2, true);
+  dv.setUint32(8, saida.length, true);
+  dv.setUint32(12, js.length, true);
+  dv.setUint32(16, 0x4e4f534a, true);
+  saida.set(js, 20);
+  saida.set(resto, 20 + js.length);
+  return saida.buffer;
 }
 
 /** Roda `quadros` quadros a 60 por segundo e deixa as matrizes do mundo em dia. */
@@ -35,13 +58,14 @@ describe('expressaoDoEstado (ADR-043)', () => {
   });
 
   it('cada estado se distingue pelo rosto, e o erro é dúvida, não outra cor: boca triste e pálpebras meio fechadas', () => {
-    expect(expressaoDoEstado('ouvindo').palpebra).toEqual([0, 0]);                                // atento: olhos bem abertos
+    expect(expressaoDoEstado('ouvindo').palpebra).toEqual([0, 0]);
+    expect(expressaoDoEstado('pronto').palpebra).toEqual([0, 0]);                                 // nunca com cara de sono                                // atento: olhos bem abertos
     expect(expressaoDoEstado('pensando').palpebra[0]).not.toBe(expressaoDoEstado('pensando').palpebra[1]);  // curioso: assimétrico
     expect(expressaoDoEstado('pensando').vigor).toBeGreaterThan(expressaoDoEstado('pronto').vigor);        // tentáculos mais ativos
     expect(expressaoDoEstado('aprovacao').salto).toBe(1);                                         // pede a atenção
     const erro = expressaoDoEstado('erro');
     expect(erro.triste).toBeGreaterThan(0.3);
-    expect(erro.palpebra[0]).toBeGreaterThan(0.3);
+    expect(erro.palpebra[0]).toBeGreaterThanOrEqual(0.3);
     expect(Object.keys(erro)).not.toContain('cor');                                               // o azul não muda
   });
 });
@@ -168,6 +192,31 @@ describe('o polvo carregado do GLB (ADR-043)', () => {
     expect(boca.morphTargetInfluences![i]).toBeLessThan(0.05);            // só abre quando o estado real é "falando"
     rodar(polvo, 'falando', 0.9, emFrente, 60);
     expect(boca.morphTargetInfluences![i]).toBeGreaterThan(0.5);
+    polvo.descartar();
+  });
+
+  it('os tentáculos dobram e NÃO torcem: nenhum osso gira em torno do próprio comprimento, e o balanço tem teto', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const cadeias: THREE.Object3D[] = [];
+    polvo.ossos.forEach((o, nome) => { if (/^t\d_\d$/.test(nome)) cadeias.push(o); });
+    expect(cadeias).toHaveLength(48);
+    const repouso = new Map(cadeias.map((o) => [o, o.quaternion.clone()]));
+    let maiorTorcao = 0;
+    let maiorDobra = 0;
+    for (const estado of ['pronto', 'pensando', 'aprovacao'] as EstadoDaTela[]) {   // inclui os de maior vigor
+      for (let i = 0; i < 360; i++) {
+        polvo.animar(i / 60, 1 / 60, estado, 0, emFrente);
+        for (const o of cadeias) {
+          const rel = repouso.get(o)!.clone().invert().multiply(o.quaternion);     // a mudança, no sistema do próprio osso
+          if (rel.w < 0) { rel.x *= -1; rel.y *= -1; rel.z *= -1; rel.w *= -1; }
+          maiorTorcao = Math.max(maiorTorcao, Math.abs(2 * Math.atan2(rel.y, rel.w)));  // giro em torno do eixo Y do osso
+          maiorDobra = Math.max(maiorDobra, 2 * Math.acos(Math.min(1, rel.w)));
+        }
+      }
+    }
+    expect(maiorTorcao).toBeLessThan(1e-6);    // torção: nenhuma
+    expect(maiorDobra).toBeGreaterThan(0.02);  // mas mexe de verdade
+    expect(maiorDobra).toBeLessThan(0.16);     // e cada osso se dobra pouco (rad): a forma se mantém
     polvo.descartar();
   });
 

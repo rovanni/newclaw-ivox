@@ -39,12 +39,12 @@ export interface Expressao {
 export function expressaoDoEstado(estado: EstadoDaTela): Expressao {
   switch (estado) {
     case 'ouvindo':   return { palpebra: [0, 0], sorriso: 0.35, triste: 0, inclinacao: 0, vigor: 1.1, atencao: 1, salto: 0 };
-    case 'pensando':  return { palpebra: [0.34, 0], sorriso: 0, triste: 0, inclinacao: 0.12, vigor: 2.6, atencao: 0.3, salto: 0 };
-    case 'fila':      return { palpebra: [0.12, 0.12], sorriso: 0.2, triste: 0, inclinacao: 0.05, vigor: 1.4, atencao: 0.4, salto: 0 };
+    case 'pensando':  return { palpebra: [0.26, 0], sorriso: 0, triste: 0, inclinacao: 0.12, vigor: 2.6, atencao: 0.3, salto: 0 };
+    case 'fila':      return { palpebra: [0.05, 0.05], sorriso: 0.2, triste: 0, inclinacao: 0.05, vigor: 1.4, atencao: 0.4, salto: 0 };
     case 'falando':   return { palpebra: [0, 0], sorriso: 0.5, triste: 0, inclinacao: 0, vigor: 1.5, atencao: 0.6, salto: 0 };
     case 'aprovacao': return { palpebra: [0, 0], sorriso: 0, triste: 0, inclinacao: -0.1, vigor: 2.2, atencao: 1, salto: 1 };
-    case 'erro':      return { palpebra: [0.42, 0.42], sorriso: 0, triste: 0.55, inclinacao: 0.18, vigor: 0.5, atencao: 0, salto: 0 };
-    default:          return { palpebra: [0.07, 0.07], sorriso: 0.45, triste: 0, inclinacao: 0, vigor: 1, atencao: 0.2, salto: 0 };  // pronto: relaxado
+    case 'erro':      return { palpebra: [0.30, 0.30], sorriso: 0, triste: 0.55, inclinacao: 0.18, vigor: 0.5, atencao: 0, salto: 0 };
+    default:          return { palpebra: [0, 0], sorriso: 0.45, triste: 0, inclinacao: 0, vigor: 1, atencao: 0.2, salto: 0 };  // pronto: relaxado
   }
 }
 
@@ -65,6 +65,9 @@ export function suavizar(atual: number, alvo: number, dt: number, taxa: number):
 
 /** Quanto, no máximo, a pupila gira. A íris cobre 40 graus do globo; passar disso a levaria para debaixo da pálpebra. */
 export const GIRO_MAXIMO_DO_OLHO = 0.55;
+
+/** Quanto a pálpebra gira para fechar: ela fica desenhada aberta, escondida na cabeça, a 172 graus de fechada. */
+export const GIRO_DA_PALPEBRA = (172 * Math.PI) / 180;
 
 // ─── O polvo carregado ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -98,6 +101,20 @@ class Osso {
     this.delta.copy(this.paiMundo).invert().multiply(giro).multiply(this.paiMundo);
     this.objeto.quaternion.copy(this.delta).multiply(this.q0);
   }
+  /**
+   * Dobra o osso em torno dos eixos X e Z do próprio osso. O eixo Y de um osso do Blender corre ao longo dele (o filho
+   * está em (0, comprimento, 0)): girar em Y TORCE o tentáculo, e é isso que o fazia perder a proporção. Aqui nunca há giro
+   * em Y.
+   */
+  dobrar(emX: number, emZ: number): void {
+    // Um giro em torno de um eixo do plano XZ (nunca com componente em Y): torção exatamente zero.
+    const angulo = Math.hypot(emX, emZ);
+    if (angulo < 1e-9) { this.objeto.quaternion.copy(this.q0); return; }
+    this.eixo.set(emX / angulo, 0, emZ / angulo);
+    this.objeto.quaternion.copy(this.q0).multiply(this.dobra.setFromAxisAngle(this.eixo, angulo));
+  }
+  private readonly dobra = new THREE.Quaternion();
+  private readonly eixo = new THREE.Vector3();
 }
 
 const EIXO_X = new THREE.Vector3(1, 0, 0);
@@ -187,23 +204,27 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
         osso.girar(qa.copy(poe(qb, EIXO_Y, yaw)).multiply(poe(qc, EIXO_X, pitch)));
       }
       // As pálpebras: descem em torno do eixo X, por cima do olho (a pálpebra aberta já fica levantada no modelo).
-      palpebraEsq.girar(poe(qa, EIXO_X, s.palEsq * 2.44));
-      palpebraDir.girar(poe(qa, EIXO_X, s.palDir * 2.44));
+      palpebraEsq.girar(poe(qa, EIXO_X, s.palEsq * GIRO_DA_PALPEBRA));
+      palpebraDir.girar(poe(qa, EIXO_X, s.palDir * GIRO_DA_PALPEBRA));
 
       // O corpo: respira, vira um pouco para o cursor, inclina de lado e salta quando pede atenção.
       const respiracao = Math.sin(t * 1.7) * 0.012;
       corpo.girar(qa.copy(poe(qb, EIXO_Y, s.yaw)).multiply(poe(qc, EIXO_X, s.pitch + respiracao)).multiply(poe(qb, EIXO_Z, s.inclinacao + Math.sin(t * 0.6) * 0.015)));
       raiz.position.y = Math.abs(Math.sin(t * 5)) * 0.16 * s.salto;  // o salto é no mundo (Y para cima), não no osso
 
-      // Os tentáculos: cada um balança por conta própria, em fases e velocidades diferentes; o vigor depende do estado.
+      // Os tentáculos: cada um balança por conta própria, em fase e velocidade próprias, numa onda que corre da raiz à
+      // ponta. O vigor do estado acelera a onda, mas a amplitude tem teto: tentáculo que se dobra demais perde a forma.
+      const amplitude = Math.min(s.vigor, 1.5);
       tentaculos.forEach((cadeia, j) => {
         const fase = j * 1.9;
         const vel = (0.55 + 0.07 * j) * s.vigor;
         cadeia.forEach((osso, k) => {
-          const peso = (k + 1) / cadeia.length;
-          const ondaA = Math.sin(t * vel * 2 + fase + k * 0.55) * 0.075 * peso * s.vigor;
-          const ondaB = Math.cos(t * vel * 1.6 + fase * 0.7 + k * 0.4) * 0.06 * peso * s.vigor;
-          osso.girar(qa.copy(poe(qb, EIXO_Y, ondaA)).multiply(poe(qc, EIXO_X, ondaB)));
+          if (k === 0) return;  // a raiz fica presa ao corpo
+          const peso = k / (cadeia.length - 1);
+          osso.dobrar(
+            Math.sin(t * vel * 2 + fase + k * 0.7) * 0.05 * peso * amplitude,
+            Math.cos(t * vel * 1.7 + fase * 0.7 + k * 0.55) * 0.06 * peso * amplitude,
+          );
         });
       });
 
