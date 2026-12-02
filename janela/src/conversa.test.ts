@@ -29,6 +29,7 @@ class MotorFalso {
 /** Cliente do turno falso: o teste decide quando cada turno muda de fase e termina. */
 class TurnosFalsos implements ClienteDoTurno {
   enviados: string[] = [];
+  modalidades: (string | undefined)[] = [];
   decisoes: { txnId: string; decision: string }[] = [];
   respostaDoEnvio: ResultadoDoEnvio | null = null;
   private n = 0;
@@ -36,8 +37,9 @@ class TurnosFalsos implements ClienteDoTurno {
 
   sessoes: string[] = [];
 
-  async send({ sessionId, message }: { sessionId: string; message: string }): Promise<ResultadoDoEnvio> {
+  async send({ sessionId, message, modalidade }: { sessionId: string; message: string; modalidade?: 'fala' }): Promise<ResultadoDoEnvio> {
     this.enviados.push(message);
+    this.modalidades.push(modalidade);
     this.sessoes.push(sessionId);
     return this.respostaDoEnvio ?? { kind: 'accepted', turnId: `t${++this.n}`, sessionId: 's' };
   }
@@ -85,6 +87,7 @@ describe('Conversa — mãos livres', () => {
     relogio.andar(1000);
     await tick();
     expect(turnos.enviados).toEqual(['Quais serviços estão fora do ar?']);
+    expect(turnos.modalidades).toEqual(['fala']);   // ADR-048: pedido falado declara a modalidade
     expect(ultimo().estado).toBe('fila');
     expect(ultimo().legenda).toBe('');
     expect(ultimo().mensagens[0]).toMatchObject({ quem: 'voce', porVoz: true });
@@ -229,6 +232,7 @@ describe('Conversa — texto, parar, aprovação, falhas', () => {
     c.enviarTexto('  Relatório de hoje  ');
     await tick();
     expect(turnos.enviados).toEqual(['Relatório de hoje']);
+    expect(turnos.modalidades).toEqual([undefined]);   // ADR-048: texto digitado vai sem modalidade
     expect(ultimo().mensagens[0]).toMatchObject({ quem: 'voce', porVoz: false });
   });
 

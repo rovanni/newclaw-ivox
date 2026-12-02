@@ -77,7 +77,11 @@ export type ResultadoDaDecisao =
   | { kind: 'rejected'; status: number; error: string };
 
 export interface ClienteDoTurno {
-  send(a: { sessionId: string; message: string }): Promise<ResultadoDoEnvio>;
+  /**
+   * `modalidade: 'fala'` (ADR-048 do NewClaw): o pedido foi falado e a resposta vai ser ouvida. É um fato que a janela
+   * declara; quem decide como responder é o NewClaw. Um NewClaw sem a ADR-048 ignora o campo.
+   */
+  send(a: { sessionId: string; message: string; modalidade?: 'fala' }): Promise<ResultadoDoEnvio>;
   cancel(a: { sessionId: string }): Promise<ResultadoDoEnvio>;
   decide(a: { sessionId: string; txnId: string; decision: 'approved' | 'rejected' }): Promise<ResultadoDaDecisao>;
   waitForTurn(a: {

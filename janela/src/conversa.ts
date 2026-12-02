@@ -358,7 +358,9 @@ export class Conversa {
     this.enviando++;
     let r: Awaited<ReturnType<ClienteDoTurno['send']>>;
     try {
-      r = await this.o.turnos.send({ sessionId: this.sessionId, message: texto });
+      // ADR-048 do NewClaw: pedido falado leva `modalidade: 'fala'` (o NewClaw responde curto, para o ouvido). Texto
+      // digitado ou corrigido à mão vai sem o campo, como antes.
+      r = await this.o.turnos.send({ sessionId: this.sessionId, message: texto, ...(porVoz ? { modalidade: 'fala' as const } : {}) });
     } finally {
       this.enviando--;
     }
