@@ -52,13 +52,17 @@ export function Polvo3D({ estado, nivel, economico }: Props) {
       if (cancelado) { polvo.descartar(); renderer.dispose(); return; }
 
       renderer.setClearColor(0x000000, 0);
-      renderer.toneMapping = three.NeutralToneMapping;  // mantém o azul saturado (o ACES o desbotava)
-      renderer.toneMappingExposure = 1.25;
+      // Calibrado contra o azul aprovado (conceito #55B1F0, tom 205°), medindo a mediana da pele no canvas: a luz da v3
+      // (Neutral 1,25, ambiente 0,22) dava #1072D0, escuro e puxado para o royal; Neutral 1,6 com ambiente 0,9 dava
+      // #679DFA (tom 218°). Sem curva de tons, como o "Standard" do estúdio do Blender: #4AB1FF (tom 206°).
+      renderer.toneMapping = three.LinearToneMapping;
+      renderer.toneMappingExposure = 1.35;
       const cena = new three.Scene();
-      // Luz de estúdio suave (reflexos de verdade no verniz) mais uma luz principal e um contraluz azulado.
+      // Luz de estúdio suave (reflexos de verdade no verniz e o preenchimento que clareia a pele) mais uma luz principal e
+      // um contraluz azulado.
       const gerador = new three.PMREMGenerator(renderer);
       cena.environment = gerador.fromScene(new sala.RoomEnvironment(), 0.04).texture;
-      cena.environmentIntensity = 0.22;
+      cena.environmentIntensity = 0.9;
       const principal = new three.DirectionalLight(0xfff3e6, 3.2);
       principal.position.set(3, 6, 7);
       const contraluz = new three.DirectionalLight(0x7fc0ff, 1.4);

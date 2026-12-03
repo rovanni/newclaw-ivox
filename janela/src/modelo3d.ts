@@ -1,7 +1,8 @@
 /**
  * O polvo azul em 3D (ADR-043 do NewClaw, D4 revista em 02/12/2026). O personagem é um modelo GLB feito no Blender
- * (`newclaw-mascote/modelo/polvo.py`): corpo e tentáculos fundidos, ventosas, olhos com íris e pupila, pálpebras, boca com
- * formas de rosto, esqueleto de 54 ossos. Este arquivo carrega o GLB e o anima a partir do estado real da janela.
+ * (V7, `newclaw-mascote/modelo/polvo_ia.py --tentaculos novos`): cabeça vinda de uma malha por IA, oito tentáculos com
+ * ventosas, olhos com íris, pupila e córnea, pálpebras, boca cortada na pele com formas de rosto, esqueleto de 54 ossos e
+ * as medidas do olho nos `extras` da cena. Este arquivo carrega o GLB e o anima a partir do estado real da janela.
  *
  * Este é o único arquivo que importa o `three` e o carregador de GLB. A janela o carrega sob demanda (`import()` em
  * `Polvo3D.tsx`), então a janela completa não paga o peso da biblioteca enquanto o mascote não está em uso.
@@ -63,11 +64,48 @@ export function suavizar(atual: number, alvo: number, dt: number, taxa: number):
   return atual + (alvo - atual) * (1 - Math.exp(-taxa * Math.max(0, dt)));
 }
 
-/** Quanto, no máximo, a pupila gira. A íris cobre 44 graus do globo e a pele deixa aberta uma janela de cerca de 66: passar de 0,30 rad levaria a íris para debaixo da pele (há teste que mede isso no modelo). */
+/**
+ * Quanto, no máximo, a pupila gira. No modelo a pele já cobre um pouco da íris em repouso (o visual aprovado); o que não
+ * pode acontecer é a pupila sumir sob a pele: meia abertura da pupila + este giro < a menor janela medida no modelo (há
+ * teste que confere com as medidas do GLB).
+ */
 export const GIRO_MAXIMO_DO_OLHO = 0.30;
 
-/** Quanto a pálpebra gira para fechar: ela fica desenhada aberta, escondida na cabeça, a 172 graus de fechada. */
-export const GIRO_DA_PALPEBRA = (172 * Math.PI) / 180;
+/** Medidas de um olho, tiradas da malha no Blender (`medir_olho` do `polvo_ia.py`), em radianos. */
+export interface MedidasDoOlho {
+  /** Meia abertura da íris e da pupila em torno da frente do olho. */
+  meiaIris: number;
+  meiaPupila: number;
+  /** Quanto a pálpebra de cima gira em torno de X para ir de aberta a fechada. */
+  giroPalpebra: number;
+  /** O ângulo, a partir da frente do olho, em que a pele ou a pálpebra começa a cobrir o globo, em cada lado. */
+  janela: { fora: number; dentro: number; cima: number; baixo: number };
+}
+
+/**
+ * Lê as medidas dos dois olhos dos `extras` da cena do GLB (`medidas_do_olho`). Medida ausente é falha: a janela não
+ * adivinha quanto a pálpebra gira (um giro errado a faz passar do ponto ou não fechar).
+ */
+export function lerMedidasDoOlho(extras: unknown): { L: MedidasDoOlho; R: MedidasDoOlho } {
+  const lado = (l: 'L' | 'R'): MedidasDoOlho => {
+    const m = (extras as Record<string, Record<string, unknown> | undefined> | undefined)?.[l];
+    const n = (campo: string): number => {
+      const v = m?.[campo];
+      if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`o modelo do polvo não traz a medida "${campo}" do olho ${l} (extras medidas_do_olho)`);
+      return v;
+    };
+    return {
+      meiaIris: n('meia_iris'),
+      meiaPupila: n('meia_pupila'),
+      giroPalpebra: n('giro_palpebra'),
+      janela: { fora: n('janela_fora'), dentro: n('janela_dentro'), cima: n('janela_cima'), baixo: n('janela_baixo') },
+    };
+  };
+  return { L: lado('L'), R: lado('R') };
+}
+
+/** A partir de quanto a pálpebra fechada esconde os reflexos de luz (eles ficam fixos na frente do olho). */
+export const PALPEBRA_QUE_ESCONDE_O_REFLEXO = 0.5;
 
 // ─── O polvo carregado ─────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -75,6 +113,10 @@ export interface Polvo3D {
   raiz: THREE.Object3D;
   /** Os ossos de cada olho, para o teste e para quem precisa saber onde estão. */
   ossos: Map<string, THREE.Object3D>;
+  /** As medidas de cada olho que vieram no GLB. */
+  medidas: { L: MedidasDoOlho; R: MedidasDoOlho };
+  /** Os reflexos de luz dos olhos (escondidos quando a pálpebra fecha). */
+  reflexos: THREE.Object3D[];
   /** Os dois olhos no espaço do mundo, para a página projetar na tela e calcular para onde cada um olha. */
   posicoesDosOlhos(): [THREE.Vector3, THREE.Vector3];
   /** O volume do conjunto, para enquadrar a câmera. */
@@ -134,6 +176,10 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
     if (!o) throw new Error(`o modelo do polvo não tem o osso "${nome}"`);
     return new Osso(o);
   };
+  // Os reflexos ficam presos ao corpo (a luz não gira com o olho): por cima da pálpebra fechada eles virariam pontinhos
+  // brancos no meio da piscada. Nome no GLB: "Reflexo.L.a"; o carregador do three tira os pontos.
+  const reflexos: { objeto: THREE.Object3D; lado: 'L' | 'R' }[] = [];
+  raiz.traverse((o) => { const m = /^Reflexo\.?([LR])/.exec(o.name); if (m && o instanceof THREE.Mesh) reflexos.push({ objeto: o, lado: m[1] as 'L' | 'R' }); });
   const corpo = exige('corpo');
   // Os nomes dos ossos não levam ponto: o carregador do three tira os pontos dos nomes dos nós.
   const olhoEsq = exige('olho_L');
@@ -146,6 +192,7 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
     for (let k = 0; ossos.has(`t${j}_${k}`); k++) cadeia.push(exige(`t${j}_${k}`));
     tentaculos.push(cadeia);
   }
+  const medidas = lerMedidasDoOlho(raiz.userData?.medidas_do_olho);
   const todos = [corpo, olhoEsq, olhoDir, palpebraEsq, palpebraDir, ...tentaculos.flat()];
   todos.forEach((o) => o.fixarRepouso());
 
@@ -168,6 +215,8 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
   return {
     raiz,
     ossos,
+    medidas,
+    reflexos: reflexos.map((r) => r.objeto),
     posicoesDosOlhos() {
       raiz.updateMatrixWorld(true);
       olhoEsq.objeto.getWorldPosition(mundoEsq);
@@ -203,9 +252,11 @@ export async function carregarPolvo(fonte: string | ArrayBuffer): Promise<Polvo3
       for (const [osso, yaw, pitch] of [[olhoEsq, s.yawEsq, s.pitchEsq], [olhoDir, s.yawDir, s.pitchDir]] as const) {
         osso.girar(qa.copy(poe(qb, EIXO_Y, yaw)).multiply(poe(qc, EIXO_X, pitch)));
       }
-      // As pálpebras: descem em torno do eixo X, por cima do olho (a pálpebra aberta já fica levantada no modelo).
-      palpebraEsq.girar(poe(qa, EIXO_X, s.palEsq * GIRO_DA_PALPEBRA));
-      palpebraDir.girar(poe(qa, EIXO_X, s.palDir * GIRO_DA_PALPEBRA));
+      // As pálpebras: descem em torno do eixo X, por cima do olho (a pálpebra aberta já fica levantada no modelo), até o
+      // giro medido no modelo.
+      palpebraEsq.girar(poe(qa, EIXO_X, s.palEsq * medidas.L.giroPalpebra));
+      palpebraDir.girar(poe(qa, EIXO_X, s.palDir * medidas.R.giroPalpebra));
+      for (const r of reflexos) r.objeto.visible = (r.lado === 'L' ? s.palEsq : s.palDir) < PALPEBRA_QUE_ESCONDE_O_REFLEXO;
 
       // O corpo: respira, vira um pouco para o cursor, inclina de lado e salta quando pede atenção.
       const respiracao = Math.sin(t * 1.7) * 0.012;
