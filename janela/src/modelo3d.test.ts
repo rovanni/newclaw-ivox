@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { EstadoDaTela } from './estado';
-import { carregarPolvo, expressaoDoEstado, GIRO_MAXIMO_DO_OLHO, piscada, suavizar } from './modelo3d';
+import { carregarPolvo, expressaoDoEstado, GIRO_MAXIMO_DO_OLHO, lerMedidasDoOlho, piscada, suavizar } from './modelo3d';
 
 const ESTADOS: EstadoDaTela[] = ['pronto', 'ouvindo', 'fila', 'pensando', 'falando', 'aprovacao', 'erro'];
 const emFrente: [{ yaw: number; pitch: number }, { yaw: number; pitch: number }] = [{ yaw: 0, pitch: 0 }, { yaw: 0, pitch: 0 }];
@@ -156,7 +156,7 @@ describe('o polvo carregado do GLB (ADR-043)', () => {
     polvo.descartar();
   });
 
-  it('com o giro máximo, a íris e a pupila continuam dentro da janela que a pele deixa aberta: o branco nunca vira para fora', async () => {
+  it('as medidas do olho que vêm no GLB batem com a malha, e com o giro máximo a pupila nunca some sob a pele', async () => {
     const polvo = await carregarPolvo(arquivoDoPolvo());
     polvo.raiz.updateMatrixWorld(true);
     const vertices = (nome: string): THREE.Vector3[] => {
@@ -168,7 +168,9 @@ describe('o polvo carregado do GLB (ADR-043)', () => {
       return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld));
     };
     const media = (vs: THREE.Vector3[]) => vs.reduce((a, v) => a.add(v), new THREE.Vector3()).multiplyScalar(1 / vs.length);
-    for (const lado of ['L', 'R']) {
+    const pele = vertices('Corpo');
+    for (const lado of ['L', 'R'] as const) {
+      const md = polvo.medidas[lado];
       const globo = vertices(`Globo${lado}`);
       const centro = media(globo);
       const raio = globo.reduce((a, v) => a + v.distanceTo(centro), 0) / globo.length;
@@ -177,12 +179,57 @@ describe('o polvo carregado do GLB (ADR-043)', () => {
       const angulo = (v: THREE.Vector3) => frente.angleTo(v.clone().sub(centro));
       const meiaIris = Math.max(...iris.map(angulo));
       const meiaPupila = Math.max(...vertices(`Pupila${lado}`).map(angulo));
-      // A pele (o aro) cobre o globo a partir do ponto em que sai da superfície dele: o menor ângulo de um vértice do aro que está fora do globo.
-      const janela = Math.min(...vertices(`Aro${lado}`).filter((v) => v.distanceTo(centro) >= raio * 0.99).map(angulo));
-      expect(meiaPupila, `pupila ${lado}`).toBeLessThan(meiaIris);
-      expect(meiaIris + GIRO_MAXIMO_DO_OLHO, `íris ${lado}: meia-abertura ${meiaIris.toFixed(3)} + giro, janela ${janela.toFixed(3)}`).toBeLessThan(janela);
+      expect(meiaIris, `íris ${lado}`).toBeCloseTo(md.meiaIris, 2);
+      expect(meiaPupila, `pupila ${lado}`).toBeCloseTo(md.meiaPupila, 2);
+      // A janela refeita aqui, como o Blender a mede: o que cobre o globo (pele da órbita, fora do globo e perto dele, e
+      // as duas pálpebras); em cada lado, o menor ângulo a partir da frente, num setor de ±20 graus.
+      const tampas = [
+        ...pele.filter((v) => { const d = v.distanceTo(centro); return d >= raio * 0.99 && d <= raio * 1.6; }),
+        ...vertices(`Palpebra${lado}`), ...vertices(`PalpebraInf${lado}`),
+      ];
+      const fora = Math.sign(centro.x);
+      const setores = { fora: Math.atan2(0, fora), dentro: Math.atan2(0, -fora), cima: Math.PI / 2, baixo: -Math.PI / 2 };
+      for (const [nome, alvo] of Object.entries(setores) as [keyof typeof md.janela, number][]) {
+        const noSetor = tampas.filter((v) => {
+          const d = Math.atan2(v.y - centro.y, v.x - centro.x) - alvo;
+          return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) <= (20 * Math.PI) / 180;
+        });
+        const janela = Math.min(...noSetor.map(angulo));
+        expect(janela, `janela ${nome} do olho ${lado}`).toBeCloseTo(md.janela[nome], 1);
+        expect(meiaPupila + GIRO_MAXIMO_DO_OLHO, `pupila ${lado} + giro, janela ${nome} ${janela.toFixed(3)}`).toBeLessThan(janela);
+      }
     }
     polvo.descartar();
+  });
+
+  it('a pálpebra fecha com o giro medido no modelo, e os reflexos somem só enquanto ela está fechada', async () => {
+    const polvo = await carregarPolvo(arquivoDoPolvo());
+    const lid = polvo.ossos.get('palpebra_L')!;
+    polvo.raiz.updateMatrixWorld(true);
+    const repouso = qMundo(lid);
+    expect(polvo.reflexos).toHaveLength(4);
+    rodar(polvo, 'ouvindo', 0, emFrente, 60, 0.05);   // entre piscadas: olho aberto, reflexos à vista
+    expect(polvo.reflexos.every((r) => r.visible)).toBe(true);
+    // Uma piscada: a maior descida chega perto do giro medido, e no fundo dela os reflexos do lado esquerdo somem.
+    let maior = 0;
+    let escondeuNoFundo = false;
+    for (let i = 0; i < 600; i++) {
+      polvo.animar(1 + i / 120, 1 / 120, 'ouvindo', 0, emFrente);
+      polvo.raiz.updateMatrixWorld(true);
+      const descida = qMundo(lid).angleTo(repouso);
+      if (descida > maior) { maior = descida; escondeuNoFundo = polvo.reflexos.filter((r) => /^Reflexo\.?L/.test(r.name)).every((r) => !r.visible); }
+    }
+    expect(maior).toBeGreaterThan(polvo.medidas.L.giroPalpebra * 0.7);
+    expect(maior).toBeLessThanOrEqual(polvo.medidas.L.giroPalpebra + 0.01);   // nunca passa do ponto de fechar
+    expect(escondeuNoFundo).toBe(true);
+    polvo.descartar();
+  });
+
+  it('um GLB sem as medidas do olho é recusado com a causa: o giro da pálpebra não é adivinhado', () => {
+    expect(() => lerMedidasDoOlho(undefined)).toThrow(/não traz a medida "meia_iris" do olho L/);
+    const md = { meia_iris: 0.7, meia_pupila: 0.3, giro_palpebra: 2.4, janela_fora: 1, janela_dentro: 0.6, janela_cima: 0.8, janela_baixo: 0.6 };
+    expect(() => lerMedidasDoOlho({ L: md, R: { ...md, giro_palpebra: 'x' } })).toThrow(/"giro_palpebra" do olho R/);
+    expect(lerMedidasDoOlho({ L: md, R: md }).R.janela.dentro).toBe(0.6);
   });
 
   it('o movimento é suave: de um quadro para o outro o olho não salta, nem quando o cursor troca de lado', async () => {
