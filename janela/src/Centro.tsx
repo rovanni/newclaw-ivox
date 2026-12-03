@@ -8,7 +8,7 @@ import { useEffect, useRef } from 'react';
 import type { EstadoDaTela } from './estado';
 import { NOMES } from './estado';
 import type { Niveis } from './motor';
-import { Garra } from './Garra';
+import { Polvo3D } from './Polvo3D';
 
 /** `mascote` é o personagem da ADR-043 do NewClaw: o mesmo estado e o mesmo volume, em outro desenho. */
 export type EstiloDoCentro = 'circulo' | 'particulas' | 'mascote';
@@ -43,6 +43,7 @@ export function Centro({ estado, estilo, economico, niveis, tempo }: Props) {
   const halo = useRef<SVGCircleElement>(null);
   const luz = useRef<SVGCircleElement>(null);
   const tela = useRef<HTMLCanvasElement>(null);
+  const nivelDoMascote = useRef(0);
   const atual = useRef({ estado, estilo, economico });
   atual.current = { estado, estilo, economico };
 
@@ -162,8 +163,9 @@ export function Centro({ estado, estilo, economico, niveis, tempo }: Props) {
       suave += (nivelAgora(e) - suave) * 0.3;
       const ehNewClaw = e === 'falando';
       if (s === 'mascote') {
-        // O desenho da garra lê o volume pela variável CSS; o movimento de cada estado é do CSS.
+        // O desenho do polvo lê o volume pela variável CSS; o movimento de cada estado é do CSS.
         area.current!.style.setProperty('--nivel', suave.toFixed(3));
+        nivelDoMascote.current = suave;
       } else if (s === 'particulas') {
         desenharParticulas(e, ehNewClaw, economico);
       } else {
@@ -202,7 +204,7 @@ export function Centro({ estado, estilo, economico, niveis, tempo }: Props) {
   return (
     <div className="globo-area" data-centro={estilo} ref={area}>
       <canvas className="particulas" ref={tela} aria-hidden="true" />
-      <Garra />
+      {estilo === 'mascote' && <Polvo3D estado={estado} nivel={nivelDoMascote} economico={economico} />}
       <div className="estado-centro" aria-live="polite">
         <b><span className="ponto" />{NOMES[estado]}</b>
         <small>{tempo}</small>
