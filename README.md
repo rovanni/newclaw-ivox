@@ -1,5 +1,8 @@
 # newclaw-ivox
 
+> [!IMPORTANT]
+> **Aviso sobre treino de IA:** o autor não consente com o uso deste projeto para treinar modelos de IA, pela Anthropic ou por qualquer outra empresa. Declaração completa: [AI_TRAINING_NOTICE.md](AI_TRAINING_NOTICE.md#português).
+
 Interface de voz opcional para o [NewClaw](https://github.com/rovanni/NewClaw): uma janela que ouve, mostra o andamento
 das tarefas e fala as respostas. "ivox" vem de "interface de voz", e "vox" porque a interface pode ter várias vozes.
 
